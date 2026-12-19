@@ -124,8 +124,13 @@ public static class ChartFiles
         var ini = s.ReadIni();
         var chart = SongFolder.FindFile(s.Folder, "notes.chart");
         var mid = SongFolder.FindFile(s.Folder, "notes.mid");
-        // Prefer notes.mid like the game loader does; it is the file that is actually played.
-        if (mid != null) { source = mid; return MidiImport.Load(mid, ini); }
+        // The game loader plays notes.mid when both exist; but if notes.chart is newer it was most likely
+        // saved by this editor ("save chart only"), so continue editing that.
+        if (mid != null && (chart == null || File.GetLastWriteTimeUtc(mid) >= File.GetLastWriteTimeUtc(chart)))
+        {
+            source = mid;
+            return MidiImport.Load(mid, ini);
+        }
         if (chart != null)
         {
             source = chart;
