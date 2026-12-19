@@ -15,9 +15,12 @@ public static class MidiImport
 {
     public static EditChart Load(string path, IDictionary<string, string> ini)
     {
+        var bytes = File.ReadAllBytes(path);
         var m = MidiReader.Read(path);
         var c = Convert(m, SongOptions.FromIni(ini));
         c.SongProps = ChartIO.DefaultSongProps(ini, c.Resolution);
+        try { c.Origin = MidiOrigin.Capture(MidiFile.Parse(bytes), c, m.Tempos); }
+        catch (Exception e) { c.ImportWarnings.Add("MIDI could not be indexed for lossless saving: " + e.Message); }
         foreach (var name in OtherTrackNames(path)) c.ImportWarnings.Add($"MIDI track '{name}' is not carried over to notes.chart");
         return c;
     }

@@ -819,7 +819,7 @@ internal sealed partial class EditorController
         if (_s.Ini.TryGetValue(iniKey, out var v) && v.Trim() == "-1" && _s.Track.Notes.Count > 0)
             l.Add($"song.ini has {iniKey} = -1, which hides this part in the game. Edit song.ini to change it.");
         if (_s.Inst == Inst.Rhythm || _s.Inst == Inst.Keys)
-            l.Add($"Note: the the game loader currently plays {( _s.Inst == Inst.Rhythm ? "rhythm only when there is no bass part" : "no keys parts")}.");
+            l.Add($"Note: the Backstage Pass loader currently plays {( _s.Inst == Inst.Rhythm ? "rhythm only when there is no bass part" : "no keys parts")}.");
         foreach (var w in _s.Chart.ImportWarnings.Take(2)) l.Add(w);
         if (_s.Chart.ImportWarnings.Count > 2) l.Add($"(+{_s.Chart.ImportWarnings.Count - 2} more MIDI tracks not carried over; see log)");
         return l;
@@ -833,7 +833,7 @@ internal sealed partial class EditorController
         _s.Song.Refresh();
         if (_s.Song.HasMid)
         {
-            ShowModal("This song has a notes.mid. Clone Hero and the the game loader play notes.mid instead of notes.chart.\n\n" +
+            ShowModal("This song has a notes.mid. Clone Hero and Backstage Pass play notes.mid instead of notes.chart.\n\n" +
                       "Rename notes.mid to a timestamped backup (notes.mid.bak-...) so your notes.chart is used?\n" +
                       (_s.Chart.ImportWarnings.Count > 0 ? "Parts of the MIDI not shown in the editor (vocals, keys, ...) are not in notes.chart; the backup keeps them." : ""),
                 ("Save + back up notes.mid", () => DoSave(true)), ("Save notes.chart only", () => DoSave(false)), ("Cancel", null));

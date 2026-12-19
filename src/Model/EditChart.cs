@@ -136,6 +136,8 @@ public class EditChart
     public List<(string Name, List<string> Lines)> UnknownSections = new();
     /// <summary>Notes about data that could not be kept when importing (e.g. MIDI vocals).</summary>
     public List<string> ImportWarnings = new();
+    /// <summary>Set when the chart was imported from notes.mid: allows writing it back without losing other tracks.</summary>
+    public MidiOrigin Origin;
 
     public TempoMap Map { get; private set; }
 

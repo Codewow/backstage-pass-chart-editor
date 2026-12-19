@@ -39,7 +39,7 @@ internal sealed class AudioPlayer : IDisposable
 
     public void Open(List<string> files)
     {
-        int r = Fmod.CreateChannelGroup(_system, "BackstagePass.ChartEditor", out _group);
+        int r = Fmod.CreateChannelGroup(_system, "BackstagePassChartEditor", out _group);
         if (r != Fmod.OK) { Error = $"FMOD createChannelGroup failed ({r})"; _group = IntPtr.Zero; return; }
         Fmod.GroupSetVolume(_group, Volume);
         var errs = new List<string>();

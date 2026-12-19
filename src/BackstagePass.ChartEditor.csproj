@@ -9,15 +9,17 @@
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GameDir>D:\Steam\steamapps\common\GAME</GameDir>
     <LoaderSrc>$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
+    <LoaderSrc Condition="!Exists('$(LoaderSrc)')">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
-    <!-- MIDI parser shared with the BackstagePass loader (read-only link, not copied). -->
+    <!-- Chart parsers shared with the Backstage Pass loader (read-only link, not copied). -->
     <Compile Include="$(LoaderSrc)\Charts\ChartModel.cs" Link="Shared\ChartModel.cs" />
     <Compile Include="$(LoaderSrc)\Charts\MidiReader.cs" Link="Shared\MidiReader.cs" />
+    <Compile Include="$(LoaderSrc)\Library\AudioInfo.cs" Link="Shared\AudioInfo.cs" />
   </ItemGroup>
-  <!-- No post-build copy: install bin\...\BackstagePass.ChartEditor.dll into BepInEx\plugins manually. -->
+  <!-- No post-build copy: install bin\Release\net6.0\BackstagePass.ChartEditor.dll into BepInEx\plugins\BackstagePass.ChartEditor\ manually. -->
 </Project>

@@ -1,5 +1,5 @@
 // Round-trip test: source chart (notes.mid / notes.chart) -> editor model -> notes.chart (temp dir)
-// -> re-parsed with the BackstagePass loader. The game-ready output of the loader's
+// -> re-parsed with the Backstage Pass loader. The game-ready output of the loader's
 // ChartProcessor must match between the original file and the written one.
 // Reads the song library only; writes only into a temp directory.
 using System;
@@ -12,7 +12,7 @@ using BackstagePass.Charts;
 
 var root = args.Length > 0 ? args[0] : (Environment.GetEnvironmentVariable("SONGS_DIR") ?? throw new ArgumentException("Pass the songs folder as the first argument or set SONGS_DIR"));
 int perKind = args.Length > 1 ? int.Parse(args[1]) : 25;
-var tmpRoot = Path.Combine(Path.GetTempPath(), "BackstagePass.ChartEditorTest");
+var tmpRoot = Path.Combine(Path.GetTempPath(), "BackstagePassChartEditorTest");
 Directory.CreateDirectory(tmpRoot);
 
 int failures = 0;

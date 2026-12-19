@@ -28,7 +28,7 @@ public class SongOptions
         return o;
     }
 
-    /// <summary>Natural HOPO distance in ticks (same rules as the BackstagePass loader).</summary>
+    /// <summary>Natural HOPO distance in ticks (same rules as the Backstage Pass loader).</summary>
     public long HopoThreshold(long res, bool midi) =>
         HopoFrequency > 0 ? HopoFrequency * res / 480
         : EighthNoteHopo ? res / 2 + 1

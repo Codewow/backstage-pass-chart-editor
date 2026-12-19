@@ -144,6 +144,31 @@ public static class ChartFiles
         return n;
     }
 
+    /// <summary>
+    /// Writes notes.mid (edited tracks regenerated, all other tracks copied unchanged). An existing notes.mid
+    /// is first copied to notes.mid.bak-&lt;timestamp&gt;.
+    /// </summary>
+    public static string SaveMid(SongFolder s, EditChart c, out List<string> warnings)
+    {
+        var opt = SongOptions.FromIni(s.ReadIni());
+        var r = MidiWriter.Write(c, opt);
+        warnings = r.Warnings;
+        var target = SongFolder.FindFile(s.Folder, "notes.mid") ?? s.MidPath;
+        var tmp = target + ".tmp-editor";
+        File.WriteAllBytes(tmp, r.Bytes);
+        var msg = new StringBuilder();
+        if (File.Exists(target))
+        {
+            var bak = BackupName(target);
+            File.Copy(target, bak, false);
+            msg.Append($"backup {Path.GetFileName(bak)}; ");
+        }
+        File.Move(tmp, target, true);
+        msg.Append($"saved {Path.GetFileName(target)} (rewrote: {(r.Regenerated.Count == 0 ? "nothing" : string.Join(", ", r.Regenerated))}; all other tracks kept)");
+        s.Refresh();
+        return msg.ToString();
+    }
+
     public static string BackupName(string path)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);

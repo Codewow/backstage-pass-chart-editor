@@ -4,11 +4,14 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LoaderSrc>$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
+    <LoaderSrc Condition="!Exists('$(LoaderSrc)')">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\src\Model\*.cs" Link="Model\%(Filename).cs" />
     <Compile Include="..\src\Editor\EditSession.cs" Link="Editor\EditSession.cs" />
     <Compile Include="$(LoaderSrc)\Charts\*.cs" Link="Loader\%(Filename).cs" />
+    <Compile Include="$(LoaderSrc)\Library\AudioInfo.cs" Link="Loader\AudioInfo.cs" />
   </ItemGroup>
 </Project>
