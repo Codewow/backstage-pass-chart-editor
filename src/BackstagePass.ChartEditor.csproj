@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>BackstagePass.ChartEditor</AssemblyName>
+    <RootNamespace>BackstagePass.ChartEditor</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GameDir>D:\Steam\steamapps\common\GAME</GameDir>
+    <LoaderSrc>$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
+    <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- MIDI parser shared with the BackstagePass loader (read-only link, not copied). -->
+    <Compile Include="$(LoaderSrc)\Charts\ChartModel.cs" Link="Shared\ChartModel.cs" />
+    <Compile Include="$(LoaderSrc)\Charts\MidiReader.cs" Link="Shared\MidiReader.cs" />
+  </ItemGroup>
+  <!-- No post-build copy: install bin\...\BackstagePass.ChartEditor.dll into BepInEx\plugins manually. -->
+</Project>
