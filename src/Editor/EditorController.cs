@@ -117,6 +117,7 @@ internal sealed partial class EditorController
                     if (_viewSec > SongLengthSec) { _playing = false; _viewSec = SongLengthSec; }
                 }
             }
+            if (_s != null) VocalUpdate();
         }
         catch (Exception e) { LogOnce("Update: " + e); }
     }
@@ -318,6 +319,15 @@ internal sealed partial class EditorController
         (null, "TRACKS / SYNC"),
         ("Tab / Shift+Tab", "next instrument / next difficulty"),
         ("B / Q / M", "set tempo from the BPM field at cursor / tap tempo / add section at cursor"),
+        ("", ""),
+        (null, "VOCALS (top bar 'Vocals': piano roll, time runs left to right; lyrics below, percussion at the bottom)"),
+        ("Mouse", "click: add note (drag = length) / select; drag a note: move in time + pitch; drag its right edge: length"),
+        ("Up/Down (+Shift)", "pitch -/+1 (octave)     Left/Right: cursor     Ctrl+Left/Right: move     Shift+Left/Right: length"),
+        ("N / Enter / Tab", "new note at cursor + type its lyric / edit the lyric / next note (Tab inside the lyric field too)"),
+        ("T  G  H  J", "talkie (#), slide (+), hidden ($), joined to next syllable (-)      E / Shift+E: percussion / hidden"),
+        ("P, Sh+P / K, Sh+K", "star power on the phrase at cursor, phrase from selection / split phrase at cursor, merge with next"),
+        ("Y (tap mode)", "while the song plays, hold Y for each syllable of the typed lyrics: placed for as long as held"),
+        ("V / D / R", "solo vocals stem / pitch of the selection from the pitch guide / pitch range fit or full"),
         ("", ""),
         (null, "Gems: plain = strum, white ring = HOPO, dark centre = tap. Drums: square = tom, ring = cymbal."),
         (null, "The game reads star power from Expert only. notes.mid takes priority over notes.chart."),

@@ -371,6 +371,22 @@ Console.WriteLine($"\nRound trip: {ok} ok, {songFail} with differences, {mids.Co
     var syl = Lyric.Syllables("Beau-ti-ful day / one+ more | x");
     Check(syl.Count == 7 && syl[0] == ("Beau-", true) && syl[2] == ("ful", false) && syl[4] == ("one+", true) && syl[5] == ("more", false) && syl.Count(x => x.LineStart) == 3, "syllables: " + string.Join(",", syl));
 
+    // 5a2. pitch tracker on synthetic singing: 220 Hz (A3 = 57) then 330 Hz (E4 = 64), with harmonics and noise
+    {
+        int rate = 11025; var rnd = new Random(1);
+        var x = new float[rate * 2];
+        for (int i = 0; i < x.Length; i++)
+        {
+            double f = i < rate ? 220 : 329.63, t = i / (double)rate;
+            x[i] = (float)(0.5 * Math.Sin(2 * Math.PI * f * t) + 0.25 * Math.Sin(4 * Math.PI * f * t) + 0.12 * Math.Sin(6 * Math.PI * f * t) + 0.05 * (rnd.NextDouble() - 0.5));
+        }
+        var sw2 = Stopwatch.StartNew();
+        var g = PitchTrack.Detect(x, rate);
+        var p1 = PitchTrack.MedianPitch(g, 0.1, 0.9); var p2 = PitchTrack.MedianPitch(g, 1.1, 1.9);
+        Console.WriteLine($"pitch tracker: {p1} / {p2} (expected 57 / 64), {g.Length} frames in {sw2.ElapsedMilliseconds} ms");
+        Check(p1 == 57 && p2 == 64, "pitch tracker");
+    }
+
     // 5b. editing + undo in a throwaway song folder
     var folder = Path.Combine(tmpRoot, "FakeVox");
     if (Directory.Exists(folder)) Directory.Delete(folder, true);

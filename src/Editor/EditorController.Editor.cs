@@ -27,7 +27,7 @@ internal sealed partial class EditorController
     string _bpmText = "120", _tsNum = "4", _tsDen = "4", _sectionName = "";
     readonly List<double> _taps = new();
 
-    enum Drag { None, Sustain, Box, Seek }
+    enum Drag { None, Sustain, Box, Seek, VMove, VLen, VBox }
     Drag _drag;
     long _dragTick; Vector2 _dragStart, _dragNow; bool _dragMoved, _dragAdd;
 
@@ -91,13 +91,21 @@ internal sealed partial class EditorController
         if (_s == null) { _mode = Mode.Browser; return; }
         bool input = !ModalOpen && !_help;
         Layout();
+        bool vox = VMode;
+        if (vox) VLayout();
 
         if (input && e.type == EventType.KeyDown && e.keyCode != KeyCode.None) HandleKey(e);
-        if (input && e.isMouse || input && e.type == EventType.ScrollWheel) HandleMouse(e);
+        // the tab character must not reach the lyric field (Tab moves to the next note there)
+        if (vox && e.type == EventType.KeyDown && e.character == '\t') e.Use();
+        if (vox && input && e.type == EventType.KeyUp && e.keyCode == KeyCode.Y && _tapMode) { TapRelease(); e.Use(); }
+        if (input && e.isMouse || input && e.type == EventType.ScrollWheel) { if (vox) HandleVocalMouse(e); else HandleMouse(e); }
 
-        if (e.type == EventType.Repaint) DrawHighway(e);
+        vox = VMode; // a key may have switched views
+        if (vox) VLayout();
+        if (e.type == EventType.Repaint) { if (vox) DrawVocals(e); else DrawHighway(e); }
         DrawTopBar(input);
-        if (_merge != null) DrawMergePanel(input); else DrawPanel(input);
+        if (vox) DrawVocalPanel(input, e);
+        else if (_merge != null) DrawMergePanel(input); else DrawPanel(input);
         if (e.type == EventType.Repaint) DrawSeekBar();
     }
 
@@ -183,10 +191,13 @@ internal sealed partial class EditorController
 
         if (TextFocused())
         {
+            if (VMode && _lyricFocus && k == KeyCode.Tab) { LyricTab(shift ? -1 : 1); e.Use(); return; }
+            if (VMode && _lyricFocus && k == KeyCode.Escape) _lyricDirty = false; // Esc drops the typed lyric
             if (k == KeyCode.Escape || k == KeyCode.Return || k == KeyCode.KeypadEnter) { GUIUtility.keyboardControl = 0; e.Use(); }
-            else if (ctrl && k == KeyCode.S) { Save(); e.Use(); }
+            else if (ctrl && k == KeyCode.S) { if (VMode) CommitLyric(); Save(); e.Use(); }
             return; // let the text field have everything else
         }
+        if (VMode) { HandleVocalKey(e); return; }
 
         long cur = CursorTick, step = SnapStep;
         bool used = true;
@@ -643,11 +654,14 @@ internal sealed partial class EditorController
         {
             int count = _s.NoteCount((Inst)i, _s.Diff);
             string label = InstInfo.Names[i] + (count > 0 ? $" ({count})" : "");
-            if (Button(new Rect(x, 6, 118, 28), label, (int)_s.Inst == i) && input) _s.SwitchTrack((Inst)i, _s.Diff);
+            if (Button(new Rect(x, 6, 118, 28), label, (int)_s.Inst == i && !_s.VocalMode) && input) _s.SwitchTrack((Inst)i, _s.Diff);
             x += 122;
         }
+        int vc = _s.Vox.Notes.Count;
+        if (Button(new Rect(x, 6, 118, 28), "Vocals" + (vc > 0 ? $" ({vc})" : ""), _s.VocalMode) && input) { _s.SwitchToVocals(); _merge = null; }
+        x += 122;
         x += 10;
-        for (int d = 3; d >= 0; d--)
+        for (int d = 3; d >= 0 && !_s.VocalMode; d--)
         {
             int count = _s.NoteCount(_s.Inst, d);
             if (Button(new Rect(x, 6, 92, 28), InstInfo.DiffNames[d] + (count > 0 ? "" : " -"), _s.Diff == d) && input) _s.SwitchTrack(_s.Inst, d);
@@ -657,9 +671,10 @@ internal sealed partial class EditorController
         rx -= 80; if (Button(new Rect(rx, 6, 76, 28), "Close") && input) Close();
         rx -= 84; if (Button(new Rect(rx, 6, 80, 28), "Help") && input) _help = true;
         rx -= 104; if (Button(new Rect(rx, 6, 100, 28), "Songs...") && input) { _mode = Mode.Browser; _focusSearch = true; }
-        rx -= 104; if (Button(new Rect(rx, 6, 100, 28), "Merge...", _merge != null) && input) { if (_merge == null) OpenMerge(); else _merge = null; }
+        rx -= 104; if (Button(new Rect(rx, 6, 100, 28), "Merge...", _merge != null) && input) { if (_merge == null) { _s.VocalMode = false; OpenMerge(); } else _merge = null; }
         bool midSong = _s.Chart.Origin != null;
         if (midSong) { rx -= 114; if (Button(new Rect(rx, 6, 110, 28), "Save .chart") && input) SaveAsChart(); }
+        else if (!_s.Vox.IsEmpty && !_s.Song.HasMid) { rx -= 114; if (Button(new Rect(rx, 6, 110, 28), "Save .mid") && input) DoSaveMid(); }
         rx -= 144; if (Button(new Rect(rx, 6, 140, 28), (midSong ? "Save .mid" : "Save") + (_s.Dirty ? " *" : ""), _s.Dirty) && input) Save();
     }
 
@@ -671,51 +686,7 @@ internal sealed partial class EditorController
         float x = 12, w = PanelW - 24, y = TopH + 10;
         Fill(new Rect(0, TopH, PanelW, H - TopH), new Color(0.07f, 0.07f, 0.09f, 0.97f));
 
-        Text(new Rect(x, y, w, 24), _s.Song.Name, _lblBold); y += 22;
-        Text(new Rect(x, y, w, 20), _s.Song.Artist, _lblSmall, new Color(0.8f, 0.8f, 0.85f)); y += 20;
-        string src = _s.SourcePath == null ? "new chart" : Path.GetFileName(_s.SourcePath) + (_s.SourcePath.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) ? " (saved as notes.chart)" : "");
-        Text(new Rect(x, y, w, 20), $"{src}   res {chart.Resolution}", _lblSmall, new Color(0.7f, 0.7f, 0.75f)); y += 26;
-
-        // playback
-        Header(ref y, "PLAYBACK");
-        if (Button(new Rect(x, y, 96, 28), _playing ? "Pause" : "Play") && input) TogglePlay();
-        if (Button(new Rect(x + 100, y, 40, 28), "|<") && input) SeekTo(0);
-        Text(new Rect(x + 148, y, w - 148, 28), FormatTime(_viewSec), _lbl); y += 32;
-        Text(new Rect(x, y, 60, 26), "Speed", _lblSmall);
-        if (Button(new Rect(x + 56, y, 30, 26), "-") && input) SetSpeed(_speed - 0.05f);
-        Text(new Rect(x + 88, y, 50, 26), $"{_speed * 100:0}%", _lblCenter);
-        if (Button(new Rect(x + 138, y, 30, 26), "+") && input) SetSpeed(_speed + 0.05f);
-        if (_audio != null)
-        {
-            Text(new Rect(x + 180, y, 40, 26), "Vol", _lblSmall);
-            if (Button(new Rect(x + 210, y, 30, 26), "-") && input) _audio.SetVolume(_audio.Volume - 0.1f);
-            Text(new Rect(x + 242, y, 44, 26), $"{_audio.Volume * 100:0}%", _lblCenter);
-            if (Button(new Rect(x + 288, y, 30, 26), "+") && input) _audio.SetVolume(_audio.Volume + 0.1f);
-        }
-        y += 30;
-        if (_audio != null && _audio.Stems.Count > 0)
-        {
-            float bw = (w - 8) / 3;
-            for (int i = 0; i < _audio.Stems.Count; i++)
-            {
-                var st = _audio.Stems[i];
-                var r = new Rect(x + (i % 3) * (bw + 4), y + (i / 3) * 28, bw, 26);
-                if (Button(r, st.Muted ? st.Name + " (off)" : st.Name, !st.Muted) && input) _audio.SetMuted(st, !st.Muted);
-            }
-            y += ((_audio.Stems.Count + 2) / 3) * 28 + 4;
-        }
-        else { Text(new Rect(x, y, w, 22), "no audio (silent playback)", _lblSmall, new Color(1f, 0.6f, 0.5f)); y += 24; }
-
-        // grid
-        Header(ref y, "GRID");
-        Text(new Rect(x, y, 40, 26), "Snap", _lblSmall);
-        if (Button(new Rect(x + 40, y, 30, 26), "<") && input) _snapIdx = Math.Max(0, _snapIdx - 1);
-        Text(new Rect(x + 72, y, 110, 26), SnapLabel, _lblCenter);
-        if (Button(new Rect(x + 184, y, 30, 26), ">") && input) _snapIdx = Math.Min(SnapDivs.Length - 1, _snapIdx + 1);
-        Text(new Rect(x + 222, y, 40, 26), "Zoom", _lblSmall);
-        if (Button(new Rect(x + 258, y, 30, 26), "-") && input) Zoom(1 / 1.2f);
-        if (Button(new Rect(x + 292, y, 30, 26), "+") && input) Zoom(1.2f);
-        y += 30;
+        DrawPanelHead(ref y, input);
 
         // tempo
         long cur = CursorTick;
@@ -801,6 +772,63 @@ internal sealed partial class EditorController
         }
     }
 
+    void DrawPanelHead(ref float y, bool input)
+    {
+        var chart = _s.Chart;
+        float x = 12, w = PanelW - 24;
+        Text(new Rect(x, y, w, 24), _s.Song.Name, _lblBold); y += 22;
+        Text(new Rect(x, y, w, 20), _s.Song.Artist, _lblSmall, new Color(0.8f, 0.8f, 0.85f)); y += 20;
+        string src = _s.SourcePath == null ? "new chart" : Path.GetFileName(_s.SourcePath) + (_s.SourcePath.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) ? " (saved as notes.chart)" : "");
+        Text(new Rect(x, y, w, 20), $"{src}   res {chart.Resolution}", _lblSmall, new Color(0.7f, 0.7f, 0.75f)); y += 26;
+
+        // playback
+        Header(ref y, "PLAYBACK");
+        if (Button(new Rect(x, y, 96, 28), _playing ? "Pause" : "Play") && input) TogglePlay();
+        if (Button(new Rect(x + 100, y, 40, 28), "|<") && input) SeekTo(0);
+        Text(new Rect(x + 148, y, w - 148, 28), FormatTime(_viewSec), _lbl); y += 32;
+        Text(new Rect(x, y, 60, 26), "Speed", _lblSmall);
+        if (Button(new Rect(x + 56, y, 30, 26), "-") && input) SetSpeed(_speed - 0.05f);
+        Text(new Rect(x + 88, y, 50, 26), $"{_speed * 100:0}%", _lblCenter);
+        if (Button(new Rect(x + 138, y, 30, 26), "+") && input) SetSpeed(_speed + 0.05f);
+        if (_audio != null)
+        {
+            Text(new Rect(x + 180, y, 40, 26), "Vol", _lblSmall);
+            if (Button(new Rect(x + 210, y, 30, 26), "-") && input) _audio.SetVolume(_audio.Volume - 0.1f);
+            Text(new Rect(x + 242, y, 44, 26), $"{_audio.Volume * 100:0}%", _lblCenter);
+            if (Button(new Rect(x + 288, y, 30, 26), "+") && input) _audio.SetVolume(_audio.Volume + 0.1f);
+        }
+        y += 30;
+        if (_audio != null && _audio.Stems.Count > 0)
+        {
+            float bw = (w - 8) / 3;
+            for (int i = 0; i < _audio.Stems.Count; i++)
+            {
+                var st = _audio.Stems[i];
+                var r = new Rect(x + (i % 3) * (bw + 4), y + (i / 3) * 28, bw, 26);
+                if (Button(r, st.Muted ? st.Name + " (off)" : st.Name, !st.Muted) && input) _audio.SetMuted(st, !st.Muted);
+            }
+            y += ((_audio.Stems.Count + 2) / 3) * 28 + 4;
+            if (HasVocalStem)
+            {
+                if (Button(new Rect(x, y, w, 26), _soloVox ? "Solo vocals: ON (V in vocals view)" : "Solo vocals (mute the other stems)", _soloVox) && input) ToggleSoloVocals();
+                y += 30;
+            }
+        }
+        else { Text(new Rect(x, y, w, 22), "no audio (silent playback)", _lblSmall, new Color(1f, 0.6f, 0.5f)); y += 24; }
+
+        // grid
+        Header(ref y, "GRID");
+        Text(new Rect(x, y, 40, 26), "Snap", _lblSmall);
+        if (Button(new Rect(x + 40, y, 30, 26), "<") && input) _snapIdx = Math.Max(0, _snapIdx - 1);
+        Text(new Rect(x + 72, y, 110, 26), SnapLabel, _lblCenter);
+        if (Button(new Rect(x + 184, y, 30, 26), ">") && input) _snapIdx = Math.Min(SnapDivs.Length - 1, _snapIdx + 1);
+        Text(new Rect(x + 222, y, 40, 26), "Zoom", _lblSmall);
+        if (Button(new Rect(x + 258, y, 30, 26), "-") && input) Zoom(1 / 1.2f);
+        if (Button(new Rect(x + 292, y, 30, 26), "+") && input) Zoom(1.2f);
+        y += 30;
+
+    }
+
     void Header(ref float y, string title)
     {
         Fill(new Rect(12, y + 2, PanelW - 24, 1), new Color(1, 1, 1, 0.15f));
@@ -837,6 +865,13 @@ internal sealed partial class EditorController
     {
         if (_s == null) return;
         if (_s.Chart.Origin != null) { DoSaveMid(); return; }
+        _s.Song.Refresh();
+        if (_s.Vox.PitchedCount > 0 && !_s.Song.HasMid)
+        {
+            ShowModal("notes.chart can store lyrics and phrases, but not vocal pitches.\n\nSave notes.mid instead? (Clone Hero and Backstage Pass play notes.mid in preference to notes.chart; later saves keep writing notes.mid.)",
+                ("Save notes.mid", DoSaveMid), ("Save notes.chart (lyrics only)", SaveAsChart), ("Cancel", null));
+            return;
+        }
         SaveAsChart();
     }
 

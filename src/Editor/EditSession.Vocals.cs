@@ -167,14 +167,14 @@ public partial class EditSession
     }
 
     /// <summary>Moves the selected notes in time and/or pitch.</summary>
-    public string MoveVocalSelection(long dt, int dp)
+    public string MoveVocalSelection(long dt, int dp, bool recordUndo = true)
     {
         if (VocalSel.Count == 0) return "nothing selected";
         var v = Vox;
         var moving = v.Notes.Where(n => VocalSel.Contains(n.Tick)).ToList();
         if (moving.Any(n => n.Tick + dt < 0)) return "cannot move before the start";
         if (dp != 0 && moving.Where(n => n.Pitched).Any(n => n.Pitch + dp < VocalNote.MinPitch || n.Pitch + dp > VocalNote.MaxPitch)) return "pitch range is C2..C6";
-        Begin("move vocal notes");
+        if (recordUndo) Begin("move vocal notes"); else Changed();
         v.Notes.RemoveAll(n => VocalSel.Contains(n.Tick));
         VocalSel.Clear();
         foreach (var n0 in moving)
@@ -184,6 +184,16 @@ public partial class EditSession
         }
         return $"moved {moving.Count} vocal note(s)";
     }
+
+    /// <summary>Puts back a copy of the vocals (used while dragging, so a drag is one undo step).</summary>
+    public void RestoreVocals(VocalTrack t, IEnumerable<long> sel)
+    {
+        Chart.Vocals = t.Clone();
+        VocalSel.Clear(); foreach (var x in sel) VocalSel.Add(x);
+        Changed();
+    }
+
+    public void BeginVocalEdit(string label) => Begin(label);
 
     public string SetLyric(long tick, string text)
     {

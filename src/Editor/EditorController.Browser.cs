@@ -210,6 +210,7 @@ internal sealed partial class EditorController
 
         _s = new EditSession(s, chart, source);
         _merge = null;
+        ResetVocalUi();
         _viewSec = 0;
         _mode = Mode.Editor;
         _bpmText = (chart.Tempos[0].MilliBpm / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

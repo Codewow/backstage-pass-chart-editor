@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace BackstagePass.ChartEditor;
 
-[BepInPlugin(Guid, "Backstage Pass Chart Editor", "0.2.0")]
+[BepInPlugin(Guid, "Backstage Pass Chart Editor", "0.3.0")]
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass.charteditor";

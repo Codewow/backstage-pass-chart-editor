@@ -2,9 +2,9 @@
   "format": 1,
   "id": "backstagepass.charteditor",
   "name": "Backstage Pass Chart Editor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Codewow",
-  "description": "In-game chart editor (F8): chart guitar, bass, keys and drums against the song audio, merge parts from duplicate copies, save notes.chart or notes.mid.",
+  "description": "In-game chart editor (F8): chart guitar, bass, keys, drums and vocals (pitches, lyrics, phrases) against the song audio, merge parts from duplicate copies, save notes.chart or notes.mid.",
   "website": "https://github.com/Codewow/backstage-pass-chart-editor",
   "updates": {
     "github": "Codewow/backstage-pass-chart-editor"
