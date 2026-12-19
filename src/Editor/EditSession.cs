@@ -6,7 +6,7 @@ using BackstagePass.ChartEditor.Model;
 namespace BackstagePass.ChartEditor.Editor;
 
 /// <summary>Editing state and operations for one open song. Independent of Unity.</summary>
-public class EditSession
+public partial class EditSession
 {
     public SongFolder Song;
     public EditChart Chart;
@@ -39,6 +39,7 @@ public class EditSession
         // Open on the first instrument that has notes.
         for (int i = 0; i < InstInfo.Count; i++)
             if (Chart.Get((Inst)i, 3).Notes.Count > 0) { Inst = (Inst)i; break; }
+        if (Enumerable.Range(0, InstInfo.Count).All(i => Chart.Get((Inst)i, 3).Notes.Count == 0) && Chart.Vocals.Notes.Count > 0) VocalMode = true;
     }
 
     int _maxLane, _maxLaneVersion = -1; Track _maxLaneTrack;
@@ -73,6 +74,7 @@ public class EditSession
     {
         Inst = inst; Diff = Math.Clamp(diff, 0, 3);
         Selection.Clear();
+        VocalMode = false;
     }
 
     // ------------------------------------------------------------------ undo
@@ -86,6 +88,7 @@ public class EditSession
         public HashSet<(long, int)> Selection;
         public Track[,] All;                     // whole-chart edits (merge)
         public List<TickLine> EventsExtra, SyncExtra;
+        public VocalTrack Vocals; public HashSet<long> VocalSel; public bool VocalMode;
     }
 
     Snapshot Take(string label) => new()
@@ -93,6 +96,7 @@ public class EditSession
         Label = label, Inst = Inst, Diff = Diff, Track = Track.Clone(),
         Tempos = new(Chart.Tempos), TimeSigs = new(Chart.TimeSigs), Sections = new(Chart.Sections),
         Selection = new(Selection),
+        Vocals = Chart.Vocals.Clone(), VocalSel = new(VocalSel), VocalMode = VocalMode,
     };
 
     Snapshot TakeAll(string label)
@@ -119,6 +123,9 @@ public class EditSession
         Chart.RebuildTempoMap();
         Inst = s.Inst; Diff = s.Diff;
         Selection.Clear(); foreach (var x in s.Selection) Selection.Add(x);
+        Chart.Vocals = s.Vocals.Clone();
+        VocalSel.Clear(); foreach (var x in s.VocalSel) VocalSel.Add(x);
+        VocalMode = s.VocalMode;
         Dirty = true; Version++;
     }
 

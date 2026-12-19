@@ -132,6 +132,7 @@ public static class ChartIO
             }
         }
 
+        VocalIO.ExtractChart(c.EventsExtra, c.Vocals, c.Resolution);
         c.Normalize();
         return c;
     }
@@ -195,6 +196,7 @@ public static class ChartIO
         var ev = new List<(long, int, string)>();
         foreach (var s in c.Sections) ev.Add((s.Tick, 0, $"E \"section {s.Name}\""));
         foreach (var x in c.EventsExtra) ev.Add((x.Tick, 1, x.Text));
+        foreach (var (tick, order, text) in VocalIO.ChartLines(c.Vocals)) ev.Add((tick, 1 + order, text));
         WriteSorted(sb, ev);
         sb.Append('}').Append(NL);
 

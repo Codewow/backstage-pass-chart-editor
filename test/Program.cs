@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using BackstagePass.ChartEditor.Model;
 using BackstagePass.Charts;
+using VocalNote = BackstagePass.ChartEditor.Model.VocalNote;
 
 var root = args.Length > 0 ? args[0] : (Environment.GetEnvironmentVariable("SONGS_DIR") ?? throw new ArgumentException("Pass the songs folder as the first argument or set SONGS_DIR"));
 int perKind = args.Length > 1 ? int.Parse(args[1]) : 25;
@@ -334,7 +335,7 @@ Console.WriteLine($"\nRound trip: {ok} ok, {songFail} with differences, {mids.Co
             var va = a.Model.VenueText; var vb = bm.VenueText;
             Check(va.Count == vb.Count && va.Zip(vb).All(x => x.First == x.Second), $"{tag}: venue text {va.Count} vs {vb.Count}");
             var outFile = MidiFile.Parse(r1.Bytes);
-            var editable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "EVENTS" };
+            var editable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "PART VOCALS", "EVENTS" };
             var oc = origFile.Chunks; var nc = outFile.Chunks;
             int firstTrack = oc.FindIndex(c => c.IsTrack);
             for (int i = 0; i < oc.Count; i++)
@@ -356,6 +357,188 @@ Console.WriteLine($"\nRound trip: {ok} ok, {songFail} with differences, {mids.Co
         catch (Exception e) { bad++; Check(false, $"{tag}: {e.GetType().Name}: {e.Message}"); }
     }
     Console.WriteLine($"\nMIDI writer: {midSet.Count} files; unedited save byte-identical: {same}; regenerated OK: {regenOk}, with differences: {bad}; {regenNotes} notes compared; {verbatimTracks} other tracks verified byte-identical");
+}
+
+// ---- 5. vocals: lyric helpers, edit/undo, PART VOCALS round trip (whole library), .chart lyrics ----
+{
+    int f5 = failures;
+    // 5a. lyric symbols
+    Check(Lyric.Parse("hel-#$") == ("hel", '-', '#', true), "lyric parse");
+    Check(Lyric.With("word", Lyric.Sym.Talkie, true) == "word#" && Lyric.With("word-#", Lyric.Sym.Talkie, false) == "word-", "talkie toggle");
+    Check(Lyric.With("hel-", Lyric.Sym.Hidden, true) == "hel-$" && Lyric.With("a=#", Lyric.Sym.Joined, false) == "a#", "hidden / joined toggle");
+    Check(Lyric.With("oh", Lyric.Sym.Slide, true) == "+" && Lyric.IsSlide("+") && Lyric.Display("+") == "", "slide");
+    Check(Lyric.Line(new[] { new VocalNote(0, 1, 60, "Beau-"), new VocalNote(1, 1, 60, "ti-"), new VocalNote(2, 1, 60, "ful"), new VocalNote(3, 1, 62, "+"), new VocalNote(4, 1, 60, "day#") }) == "Beautiful day", "lyric line");
+    var syl = Lyric.Syllables("Beau-ti-ful day / one+ more | x");
+    Check(syl.Count == 7 && syl[0] == ("Beau-", true) && syl[2] == ("ful", false) && syl[4] == ("one+", true) && syl[5] == ("more", false) && syl.Count(x => x.LineStart) == 3, "syllables: " + string.Join(",", syl));
+
+    // 5b. editing + undo in a throwaway song folder
+    var folder = Path.Combine(tmpRoot, "FakeVox");
+    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "song.ini"), "[song]\nname = Vox\nartist = Tester\n");
+    var song = SongFolder.Scan(tmpRoot).Single(x => x.Folder == folder);
+    var es = new BackstagePass.ChartEditor.Editor.EditSession(song, ChartFiles.Load(song, out _), null);
+    es.SwitchToVocals();
+    var v = es.Chart.Vocals;
+    es.AddVocalNote(0, 192, 60, "Hel-"); es.AddVocalNote(192, 192, 62, "lo"); es.AddVocalNote(96, 300, 64, "x");
+    Check(v.Notes.Count == 3 && v.Notes[0].Len == 96 && v.Notes[1].Len == 96 && v.Notes[1].Pitch == 64, "insert trims neighbours: " + string.Join(" ", v.Notes.Select(n => $"{n.Tick}+{n.Len}")));
+    es.Undo();
+    Check(v.Notes.Count == 3 || es.Chart.Vocals.Notes.Count == 2, "undo add");
+    v = es.Chart.Vocals;
+    Check(v.Notes.Count == 2 && v.Notes[0].Len == 192, "undo restores trimmed note");
+    es.Redo(); v = es.Chart.Vocals;
+    Check(v.Notes.Count == 3, "redo add");
+    es.Undo(); v = es.Chart.Vocals;
+    es.VocalSel.Clear(); es.VocalSel.Add(0);
+    es.ShiftPitch(1, 0, 96); Check(es.Chart.Vocals.Notes[0].Pitch == 61, "pitch up");
+    es.ShiftPitch(-12, 0, 96); Check(es.Chart.Vocals.Notes[0].Pitch == 49, "octave down");
+    es.ToggleLyricSym(Lyric.Sym.Talkie, 0); Check(es.Chart.Vocals.Notes[0].Lyric == "Hel-#", "talkie");
+    es.ToggleLyricSym(Lyric.Sym.Hidden, 0); Check(es.Chart.Vocals.Notes[0].Lyric == "Hel-#$", "hidden");
+    es.ToggleLyricSym(Lyric.Sym.Joined, 0); Check(es.Chart.Vocals.Notes[0].Lyric == "Hel#$", "unjoined");
+    es.Undo(); es.Undo(); es.Undo(); Check(es.Chart.Vocals.Notes[0].Lyric == "Hel-", "undo lyric symbols");
+    es.SetLyric(192, "world"); Check(es.Chart.Vocals.Notes[1].Lyric == "world", "set lyric");
+    es.SetVocalEnd(0, 10_000, true); Check(es.Chart.Vocals.Notes[0].Len == 192, "length stops at next note");
+    es.VocalSel.Clear(); es.VocalSel.Add(192);
+    Check(es.MoveVocalSelection(192, 2).StartsWith("moved") && es.Chart.Vocals.Find(384) >= 0 && es.Chart.Vocals.Notes[1].Pitch == 64, "move vocal note");
+    es.AddVocalNote(1920, 192, 60, "next"); es.AddVocalNote(2112, 96, 62, "line");
+    Console.WriteLine("  before auto phrases: " + string.Join(" ", es.Chart.Vocals.Notes.Select(n => $"{n.Tick}+{n.Len}")) + " sel " + es.VocalSel.Count);
+    es.VocalSel.Clear();
+    var apMsg = es.AutoPhrases(1.0); Console.WriteLine("  " + apMsg + ": " + string.Join(" ", es.Chart.Vocals.Phrases.Select(p => $"{p.Tick}-{p.End}")));
+    Check(apMsg.StartsWith("2 phrase") && es.Chart.Vocals.Phrases.Count == 2 && es.Chart.Vocals.Phrases[0].Tick == 0 && es.Chart.Vocals.Phrases[1].Tick == 1920, "auto phrases");
+    es.ToggleVocalStarPower(10); Check(es.Chart.Vocals.StarPower.Count == 1 && es.Chart.Vocals.StarPower[0].Tick == 0, "phrase star power");
+    es.MergePhrase(10); Check(es.Chart.Vocals.Phrases.Count == 1 && es.Chart.Vocals.StarPower.Count == 1 && es.Chart.Vocals.StarPower[0].End == es.Chart.Vocals.Phrases[0].End, "merge phrases");
+    es.SplitPhrase(1000); Check(es.Chart.Vocals.Phrases.Count == 2 && es.Chart.Vocals.Phrases[1].Tick == 1920 && es.Chart.Vocals.StarPower.Count == 2, "split phrase at next note");
+    es.Undo(); es.Undo(); Check(es.Chart.Vocals.Phrases.Count == 2 && es.Chart.Vocals.StarPower.Count == 1, "undo merge/split");
+    es.TogglePercussion(768, false); es.TogglePercussion(960, true);
+    Check(es.Chart.Vocals.Percussion.Count == 2 && es.Chart.Vocals.Percussion[1].Hidden, "percussion");
+    es.TogglePercussion(768, false); Check(es.Chart.Vocals.Percussion.Count == 1, "percussion off");
+    es.PlaceTapped(2400, 2500, "tapped", VocalNote.NoPitch);
+    Check(es.Chart.Vocals.Notes.Last().Tick == 2400 && !es.Chart.Vocals.Notes.Last().Pitched, "tapped syllable");
+    es.VocalSel.Clear();
+    Check(es.FillLyrics(Lyric.Syllables("a b c"), 1920).StartsWith("filled 3") && es.Chart.Vocals.Notes.Find(n => n.Tick == 2400).Lyric == "c", "fill lyrics from cursor");
+    es.SelectAllVocals(); int nv = es.CopyVocals();
+    Check(es.PasteVocals(4800) == nv && es.Chart.Vocals.Notes.Count == 2 * nv, "copy/paste vocals");
+    es.Undo(); Check(es.Chart.Vocals.Notes.Count == nv, "undo paste");
+    es.SwitchTrack(Inst.Guitar, 3); es.ToggleNote(0, 1); es.Undo();
+    Check(es.Chart.Vocals.Notes.Count == nv && !es.VocalMode, "guitar undo keeps vocals");
+
+    // save as notes.mid (new file), reload, then as notes.chart (lyrics only)
+    var msgMid = ChartFiles.SaveMid(song, es.Chart, out var warnMid);
+    Check(es.Chart.Origin != null && warnMid.Any(w => w.Contains("talkie")), "new notes.mid + unpitched warning: " + string.Join("; ", warnMid));
+    var reMid = MidiImport.Load(SongFolder.FindFile(folder, "notes.mid"), song.ReadIni());
+    Console.WriteLine($"  reload: {reMid.Vocals.Notes.Count}/{es.Chart.Vocals.Notes.Count} notes, pitched {reMid.Vocals.PitchedCount}, phrases {reMid.Vocals.Phrases.Count}/{es.Chart.Vocals.Phrases.Count} perc {reMid.Vocals.Percussion.Count} sp {reMid.Vocals.StarPower.Count}");
+    Check(reMid.Vocals.Notes.Count == es.Chart.Vocals.Notes.Count && reMid.Vocals.Notes.All(n => n.Pitched) && reMid.Vocals.Phrases.Count == es.Chart.Vocals.Phrases.Count
+          && reMid.Vocals.Percussion.Count == 1 && reMid.Vocals.StarPower.Count == 1, "reload vocals from notes.mid");
+    var r2 = MidiWriter.Write(es.Chart, es.Opt);
+    Check(r2.Regenerated.Count == 0, "second save of unchanged chart rewrites nothing: " + string.Join(",", r2.Regenerated));
+    bool threw = false;
+    try { var fresh = EditChart.CreateNew(); ChartFiles.SaveMid(song, fresh, out _); } catch (InvalidOperationException) { threw = true; }
+    Check(threw, "refuses to replace a notes.mid it did not load");
+
+    var chartText = ChartIO.Write(es.Chart);
+    var back = ChartIO.Parse(chartText.Split("\r\n"));
+    Check(back.Vocals.Notes.Count == es.Chart.Vocals.Notes.Count(n => n.Lyric.Length > 0) && back.Vocals.Phrases.Count == es.Chart.Vocals.Phrases.Count
+          && back.Vocals.Notes.Zip(es.Chart.Vocals.Notes.Where(n => n.Lyric.Length > 0)).All(p => p.First.Tick == p.Second.Tick && p.First.Lyric == p.Second.Lyric)
+          && back.EventsExtra.Count == 0, ".chart lyrics round trip (synthetic)");
+    Console.WriteLine($"vocal edit tests done, {failures - f5} failure(s)");
+
+    // 5c. whole library: PART VOCALS read -> regenerate -> read
+    int vf = 0, vok = 0, vbad = 0, verb = 0, chartOk = 0, loaderOk = 0, flagDiff = 0; long vNotes = 0, vLyrics = 0;
+    var midAll = args.Length > 2 && args[2] == "sample" ? mids : all.Where(s => s.HasMid).ToList();
+    foreach (var sg in midAll)
+    {
+        int f0 = failures;
+        string tag = $"[vocals] {sg.RelPath}";
+        try
+        {
+            var path = SongFolder.FindFile(sg.Folder, "notes.mid");
+            var ini = sg.ReadIni();
+            var edit = MidiImport.Load(path, ini);
+            if (edit.Origin == null || edit.Origin.File.Format == 0) continue;
+            var origFile = edit.Origin.File;
+            var vt = origFile.Tracks.FirstOrDefault(t => string.Equals(t.Name, "PART VOCALS", StringComparison.OrdinalIgnoreCase));
+            if (vt == null) continue;
+            vf++;
+            edit.Origin.Vocals = new VocalTrack { Notes = { new VocalNote(-1, 0, 0, "") } }; // force PART VOCALS to be regenerated
+            var r = MidiWriter.Write(edit, SongOptions.FromIni(ini));
+            Check(r.Regenerated.SequenceEqual(new[] { "Vocals" }), $"{tag}: regenerated {string.Join(",", r.Regenerated)}");
+            var outFile = MidiFile.Parse(r.Bytes);
+            var oc = origFile.Chunks; var nc = outFile.Chunks;
+            Check(oc.Count == nc.Count, $"{tag}: chunk count");
+            for (int i = 0; i < oc.Count && i < nc.Count; i++)
+            {
+                if (oc[i] == vt) continue;
+                if (oc[i].Raw.AsSpan().SequenceEqual(nc[i].Raw)) verb++; else Check(false, $"{tag}: track '{oc[i].Name}' changed");
+            }
+            var nt = nc[oc.IndexOf(vt)];
+            var a = VocalIO.ReadMidi(vt.Events); var b = VocalIO.ReadMidi(nt.Events);
+            if (!VocalIO.Equal(a, b))
+            {
+                string d = a.Notes.Count != b.Notes.Count ? $"notes {a.Notes.Count} vs {b.Notes.Count}" : a.Phrases.Count != b.Phrases.Count ? $"phrases {a.Phrases.Count} vs {b.Phrases.Count}" : a.Percussion.Count != b.Percussion.Count ? "percussion" : a.StarPower.Count != b.StarPower.Count ? "star power" : "";
+                for (int i = 0; d == "" && i < a.Notes.Count; i++)
+                    if (a.Notes[i].Tick != b.Notes[i].Tick || a.Notes[i].Len != b.Notes[i].Len || a.Notes[i].Pitch != b.Notes[i].Pitch || a.Notes[i].Lyric != b.Notes[i].Lyric)
+                        d = $"note {i}: {a.Notes[i].Tick}+{a.Notes[i].Len} p{a.Notes[i].Pitch} '{a.Notes[i].Lyric}' vs {b.Notes[i].Tick}+{b.Notes[i].Len} p{b.Notes[i].Pitch} '{b.Notes[i].Lyric}'";
+                Check(false, $"{tag}: vocals differ ({d})");
+            }
+            // the exact lyric bytes and every event we do not model survive
+            static IEnumerable<string> Keep(MidiChunk c) => c.Events.Where(e => !(e.IsMeta && e.MetaType == 0x2F) && !(e.IsNote && VocalIO.IsModeledNote(e.Note)))
+                                                              .Select(e => e.Tick + ":" + Convert.ToHexString(e.Msg));
+            var ka = Keep(vt).OrderBy(x => x).ToList(); var kb = Keep(nt).OrderBy(x => x).ToList();
+            Check(ka.SequenceEqual(kb), $"{tag}: lyric/other events differ ({ka.Count} vs {kb.Count})");
+            Check(nt.EndTick == vt.EndTick || vt.EndTick < nt.EndTick, $"{tag}: track end");
+            // what the game sees: the loader's MidiReader on the original and on the written file
+            var vOut = Path.Combine(tmpRoot, "vox.mid");
+            File.WriteAllBytes(vOut, r.Bytes);
+            var la = MidiReader.Read(path).Vocals; var lb = MidiReader.Read(vOut).Vocals;
+            bool loaderSame = la.Notes.Count == lb.Notes.Count
+                && la.Notes.Zip(lb.Notes).All(p => p.First.Tick == p.Second.Tick && p.First.Length == p.Second.Length && p.First.Pitch == p.Second.Pitch && p.First.Lyric == p.Second.Lyric && p.First.Flags == p.Second.Flags)
+                && la.Lyrics.SequenceEqual(lb.Lyrics) && la.Phrases.SequenceEqual(lb.Phrases) && la.Phrases2.SequenceEqual(lb.Phrases2) && la.StarPower.SequenceEqual(lb.StarPower)
+                && la.Percussion.SequenceEqual(lb.Percussion) && la.SoundOnlyPercussion.SequenceEqual(lb.SoundOnlyPercussion) && la.RangeShifts.SequenceEqual(lb.RangeShifts) && la.LyricShifts.SequenceEqual(lb.LyricShifts);
+            if (loaderSame) loaderOk++; else Check(false, $"{tag}: loader sees different vocals ({la.Notes.Count}/{lb.Notes.Count} notes, {la.Lyrics.Count}/{lb.Lyrics.Count} lyrics)");
+            // the editor's flags agree with the loader's for every lyric
+            foreach (var n in a.Notes)
+            {
+                var lf = VocalLyrics.Parse(n.Lyric);
+                bool t1 = (lf & (VocalNoteFlags.Talkie | VocalNoteFlags.TalkieLenient)) != 0, s1 = (lf & VocalNoteFlags.Slide) != 0;
+                if (t1 != Lyric.IsTalkie(n.Lyric.Trim()) || s1 != Lyric.IsSlide(n.Lyric.Trim())) { flagDiff++; if (flagDiff <= 5) Console.WriteLine($"   flag view differs: '{n.Lyric}'"); }
+            }
+            vNotes += a.Notes.Count(n => n.Pitched); vLyrics += a.Notes.Count(n => n.Lyric.Length > 0);
+
+            // .chart: lyrics + phrases survive (pitches cannot)
+            var ct = ChartIO.Parse(ChartIO.Write(edit).Split("\r\n")).Vocals;
+            var withLyric = a.Notes.Where(n => n.Lyric.Length > 0 || (!n.Pitched && n.Len == 0)).ToList();
+            bool chOk = ct.Notes.Count == withLyric.Count && ct.Notes.Zip(withLyric).All(p => p.First.Tick == p.Second.Tick && p.First.Lyric == p.Second.Lyric)
+                        && ct.Phrases.Select(p => (p.Tick, p.End)).SequenceEqual(a.Phrases.Select(p => (p.Tick, p.End)));
+            if (chOk) chartOk++;
+            else Check(false, $"{tag}: .chart lyrics {ct.Notes.Count}/{withLyric.Count} phrases {ct.Phrases.Count}/{a.Phrases.Count}");
+            if (failures == f0) vok++; else vbad++;
+        }
+        catch (Exception e) { vbad++; Check(false, $"{tag}: {e.GetType().Name}: {e.Message}"); }
+    }
+    // .chart sources with lyrics: read -> write -> read
+    int cl = 0, clOk = 0, clLoader = 0;
+    foreach (var sg in all.Where(s => s.HasChart))
+    {
+        var path = SongFolder.FindFile(sg.Folder, "notes.chart");
+        var c1 = ChartIO.Read(path);
+        if (c1.Vocals.IsEmpty) continue;
+        cl++;
+        var c2 = ChartIO.Parse(ChartIO.Write(c1).Split("\r\n"));
+        bool same = c2.Vocals.Notes.Count == c1.Vocals.Notes.Count && c2.Vocals.Notes.Zip(c1.Vocals.Notes).All(p => p.First.Tick == p.Second.Tick && p.First.Lyric == p.Second.Lyric)
+                    && c2.Vocals.Phrases.Select(p => (p.Tick, p.End)).SequenceEqual(c1.Vocals.Phrases.Select(p => (p.Tick, p.End)));
+        var cOut = Path.Combine(tmpRoot, "vox.chart");
+        File.WriteAllText(cOut, ChartIO.Write(c1));
+        var ga = ChartFileReader.Read(path).Vocals; var gb = ChartFileReader.Read(cOut).Vocals;
+        if (ga.Lyrics.SequenceEqual(gb.Lyrics) && ga.Phrases.SequenceEqual(gb.Phrases)) clLoader++;
+        else Check(false, $"[chart lyrics] {sg.RelPath}: loader sees {ga.Lyrics.Count}/{gb.Lyrics.Count} lyrics, {ga.Phrases.Count}/{gb.Phrases.Count} phrases");
+        if (!same)
+        {
+            var d1 = c1.Vocals.Notes.Zip(c2.Vocals.Notes).FirstOrDefault(p => p.First.Tick != p.Second.Tick || p.First.Lyric != p.Second.Lyric);
+            Console.WriteLine($"   first diff: {d1.First.Tick} '{d1.First.Lyric}' vs {d1.Second.Tick} '{d1.Second.Lyric}'; phrases " + string.Join(" ", c1.Vocals.Phrases.Zip(c2.Vocals.Phrases).Where(p => p.First.Tick != p.Second.Tick || p.First.End != p.Second.End).Take(2).Select(p => $"{p.First.Tick}-{p.First.End} vs {p.Second.Tick}-{p.Second.End}")));
+        }
+        if (same) clOk++; else Check(false, $"[chart lyrics] {sg.RelPath}: {c1.Vocals.Notes.Count}/{c2.Vocals.Notes.Count} lyrics, {c1.Vocals.Phrases.Count}/{c2.Vocals.Phrases.Count} phrases");
+    }
+    Console.WriteLine($"\nVocals: {vf} MIDI files with PART VOCALS; identical after regeneration: {vok}, with differences: {vbad}; {vNotes} sung notes, {vLyrics} lyrics; {verb} other tracks byte-identical; loader reads identical vocals: {loaderOk}; lyric flag disagreements with the loader: {flagDiff}; MIDI->.chart lyrics+phrases identical: {chartOk}; .chart sources with lyrics: {clOk}/{cl} round-trip ({clLoader} read identically by the loader)");
 }
 
 return failures == 0 ? 0 : 1;

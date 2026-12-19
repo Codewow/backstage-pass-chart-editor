@@ -19,7 +19,13 @@ public static class MidiImport
         var m = MidiReader.Read(path);
         var c = Convert(m, SongOptions.FromIni(ini));
         c.SongProps = ChartIO.DefaultSongProps(ini, c.Resolution);
-        try { c.Origin = MidiOrigin.Capture(MidiFile.Parse(bytes), c, m.Tempos); }
+        try
+        {
+            var f = MidiFile.Parse(bytes);
+            var vox = f.Tracks.FirstOrDefault(t => string.Equals(t.Name, "PART VOCALS", StringComparison.OrdinalIgnoreCase));
+            if (vox != null) c.Vocals = VocalIO.ReadMidi(vox.Events);
+            c.Origin = MidiOrigin.Capture(f, c, m.Tempos);
+        }
         catch (Exception e) { c.ImportWarnings.Add("MIDI could not be indexed for lossless saving: " + e.Message); }
         foreach (var name in OtherTrackNames(path)) c.ImportWarnings.Add($"MIDI track '{name}' is not carried over to notes.chart");
         return c;
@@ -190,7 +196,7 @@ public static class MidiImport
     }
 
     static readonly HashSet<string> Handled = new(StringComparer.OrdinalIgnoreCase)
-        { "PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "EVENTS", "BEAT" };
+        { "PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "PART VOCALS", "EVENTS", "BEAT" };
 
     /// <summary>Names of MIDI tracks whose content is not converted (vocals, keys, venue...).</summary>
     static IEnumerable<string> OtherTrackNames(string path)

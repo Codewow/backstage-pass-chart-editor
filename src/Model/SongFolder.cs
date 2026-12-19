@@ -158,6 +158,8 @@ public static class ChartFiles
     public static string SaveMid(SongFolder s, EditChart c, out List<string> warnings)
     {
         var opt = SongOptions.FromIni(s.ReadIni());
+        if (c.Origin == null && SongFolder.FindFile(s.Folder, "notes.mid") != null)
+            throw new InvalidOperationException("this song already has a notes.mid that is not the one open in the editor; it is left alone (save as notes.chart, or move it away first)");
         var r = MidiWriter.Write(c, opt);
         warnings = r.Warnings;
         var target = SongFolder.FindFile(s.Folder, "notes.mid") ?? s.MidPath;
@@ -171,6 +173,12 @@ public static class ChartFiles
             msg.Append($"backup {Path.GetFileName(bak)}; ");
         }
         File.Move(tmp, target, true);
+        if (c.Origin == null)
+        {
+            // a chart saved as MIDI for the first time: later saves keep every track of this file
+            var tempos = c.Tempos.Select(t => (t.Tick, (long)Math.Round(60_000_000_000.0 / Math.Max(1, t.MilliBpm)))).ToList();
+            c.Origin = MidiOrigin.Capture(MidiFile.Parse(r.Bytes), c, tempos);
+        }
         msg.Append($"saved {Path.GetFileName(target)} (rewrote: {(r.Regenerated.Count == 0 ? "nothing" : string.Join(", ", r.Regenerated))}; all other tracks kept)");
         s.Refresh();
         return msg.ToString();

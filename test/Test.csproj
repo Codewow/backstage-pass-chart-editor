@@ -11,7 +11,7 @@
   <!-- The offline test needs no game files; GameDir is not used here. -->
   <ItemGroup>
     <Compile Include="..\src\Model\*.cs" Link="Model\%(Filename).cs" />
-    <Compile Include="..\src\Editor\EditSession.cs" Link="Editor\EditSession.cs" />
+    <Compile Include="..\src\Editor\EditSession*.cs" Link="Editor\%(Filename).cs" />
     <Compile Include="$(LoaderSrc)\Charts\*.cs" Link="Loader\%(Filename).cs" />
     <Compile Include="$(LoaderSrc)\Library\AudioInfo.cs" Link="Loader\AudioInfo.cs" />
   </ItemGroup>

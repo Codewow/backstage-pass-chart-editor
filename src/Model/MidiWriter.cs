@@ -16,11 +16,13 @@ public sealed class MidiOrigin
     public List<SectionEv> Sections;
     public Dictionary<(long Tick, long MilliBpm), int> TempoUs = new();   // exact original µs/quarter
     public bool HasKeysTrack;
+    public VocalTrack Vocals;
 
     public static MidiOrigin Capture(MidiFile f, EditChart c, IList<(long Tick, long Us)> origTempos)
     {
         var o = new MidiOrigin { File = f, Tempos = new(c.Tempos), TimeSigs = new(c.TimeSigs), Sections = new(c.Sections) };
         for (int i = 0; i < InstInfo.Count; i++) for (int d = 0; d < 4; d++) o.Imported[i, d] = c.Tracks[i, d].Clone();
+        o.Vocals = c.Vocals.Clone();
         int n = Math.Min(origTempos.Count, c.Tempos.Count);
         for (int k = 0; k < c.Tempos.Count; k++)
         {
@@ -70,6 +72,8 @@ public static class MidiWriter
             instChanged[(int)Inst.Keys] = false;
         }
 
+        bool vocalsChanged = o == null || forceRegenerate || !VocalIO.Equal(c.Vocals, o.Vocals);
+        bool vocalsDone = false;
         var done = new bool[InstInfo.Count];
         bool first = true, haveEvents = false;
         foreach (var ch in o?.File.Chunks ?? new List<MidiChunk>())
@@ -86,6 +90,12 @@ public static class MidiWriter
             {
                 haveEvents = true;
                 file.Chunks.Add(sectionsChanged ? RebuildEvents(ch, c, o, res) : ch);
+                continue;
+            }
+            if (name == "PART VOCALS")
+            {
+                file.Chunks.Add(vocalsChanged ? RebuildVocals(ch, c.Vocals, res, generate: !vocalsDone) : ch);
+                vocalsDone = true;
                 continue;
             }
             int inst = name == "T1 GEMS" ? 0 : Array.IndexOf(TrackNames, name);
@@ -106,6 +116,7 @@ public static class MidiWriter
             if (Enumerable.Range(0, 4).All(d => c.Tracks[i, d].IsEmpty)) continue;
             file.Chunks.Add(RebuildInst(null, c, (Inst)i, opt, res, generate: true));
         }
+        if (!vocalsDone && vocalsChanged && !c.Vocals.IsEmpty) file.Chunks.Add(RebuildVocals(null, c.Vocals, res, generate: true));
         if (!haveEvents && c.Sections.Count > 0) file.Chunks.Add(RebuildEvents(null, c, o, res));
         res.Bytes = file.Encode();
         return res;
@@ -276,6 +287,51 @@ public static class MidiWriter
         }
         string name = ch?.Name ?? TrackNames[(int)inst];
         return Assemble(preserved, b, ch?.EndTick ?? 0, name, ch == null ? MEv.TextEv(0, 0x03, name) : null);
+    }
+
+    // ------------------------------------------------------------------ PART VOCALS
+
+    /// <summary>Regenerates the sung notes (36..84), lyrics, percussion (96/97), phrases (105) and star power (116);
+    /// everything else in the track (text events such as [idle], range/lyric shifts, phrase 106...) is kept.</summary>
+    static MidiChunk RebuildVocals(MidiChunk ch, VocalTrack v, Result res, bool generate)
+    {
+        var preserved = new List<MEv>();
+        if (ch != null)
+            foreach (var e in ch.Events)
+            {
+                if (e.IsMeta && e.MetaType == 0x2F) continue;
+                if (e.IsNote && VocalIO.IsModeledNote(e.Note)) continue;
+                if (VocalIO.IsLyricEvent(e)) continue;
+                preserved.Add(e);
+            }
+        var b = new Builder();
+        if (generate)
+        {
+            int unpitched = 0, noLyric = 0, prevPitch = 60;
+            foreach (var n in v.Notes)
+            {
+                var lyric = n.Lyric ?? "";
+                int pitch = n.Pitch;
+                if (!n.Pitched && n.Len > 0)
+                {
+                    // a syllable placed without a pitch: sing it as a talkie at the previous pitch
+                    pitch = prevPitch; unpitched++;
+                    if (!Lyric.IsTalkie(lyric)) lyric = Lyric.With(lyric, Lyric.Sym.Talkie, true);
+                }
+                // an empty lyric event that came from the file is kept; new notes without lyric get none
+                if (lyric.Length > 0 || (n.LyricEv != null && lyric == n.Lyric)) b.Meta(lyric == n.Lyric ? VocalIO.LyricEvent(n) : MEv.TextEv(n.Tick, 0x05, lyric));
+                if (lyric.Length == 0 && pitch >= VocalNote.MinPitch) noLyric++;
+                if (pitch >= VocalNote.MinPitch && pitch <= VocalNote.MaxPitch) { b.Note(n.Tick, n.Len, pitch, zeroAllowed: true); prevPitch = pitch; }
+            }
+            foreach (var p in v.Percussion) b.Note(p.Tick, p.Len, p.Hidden ? 97 : 96, zeroAllowed: true);
+            foreach (var p in v.Phrases) b.Note(p.Tick, p.Len, 105, zeroAllowed: true);
+            foreach (var p in v.StarPower) b.Note(p.Tick, p.Len, 116, zeroAllowed: true);
+            if (unpitched > 0) res.Warnings.Add($"vocals: {unpitched} syllable(s) without a pitch were saved as talkies (#)");
+            if (noLyric > 0) res.Warnings.Add($"vocals: {noLyric} note(s) have no lyric");
+            if (v.Notes.Count > 0 && v.Phrases.Count == 0) res.Warnings.Add("vocals: no phrases - the game shows lyrics per phrase (use 'Auto phrases')");
+            res.Regenerated.Add("Vocals");
+        }
+        return Assemble(preserved, b, ch?.EndTick ?? 0, ch?.Name ?? "PART VOCALS", ch == null ? MEv.TextEv(0, 0x03, "PART VOCALS") : null);
     }
 
     static void GenGuitar(Builder b, EditChart c, Inst inst, SongOptions opt, bool enhanced, Result res)

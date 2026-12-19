@@ -280,6 +280,24 @@ public static class Merger
         return log;
     }
 
+    /// <summary>Re-times every vocal note, phrase and percussion hit (start and end separately).</summary>
+    public static void RemapVocals(VocalTrack v, Func<long, long> tick)
+    {
+        for (int i = 0; i < v.Notes.Count; i++)
+        {
+            var n = v.Notes[i]; long a = tick(n.Tick), b = n.Len > 0 ? tick(n.End) : a;
+            n.Tick = a; n.Len = Math.Max(0, b - a); v.Notes[i] = n;
+        }
+        for (int i = 0; i < v.Percussion.Count; i++)
+        {
+            var p = v.Percussion[i]; long a = tick(p.Tick), b = p.Len > 0 ? tick(p.Tick + p.Len) : a;
+            v.Percussion[i] = new PercNote(a, Math.Max(0, b - a), p.Hidden);
+        }
+        foreach (var l in new[] { v.Phrases, v.StarPower })
+            for (int i = 0; i < l.Count; i++) { long a = tick(l[i].Tick), b = tick(l[i].End); l[i] = new Phrase(a, Math.Max(0, b - a)); }
+        v.Sort();
+    }
+
     static void ImportTempoMap(EditChart tgt, EditChart src, List<string> log)
     {
         var oldMap = tgt.Map;
@@ -296,6 +314,7 @@ public static class Merger
                 tgt.Tracks[i, d] = RemapTrack(tgt.Tracks[i, d], keep, (Inst)i == Inst.Drums, -1, -1, 0, out _, keepFlags: true);
         for (int k = 0; k < tgt.Sections.Count; k++) tgt.Sections[k] = new SectionEv(keep.Tick(tgt.Sections[k].Tick), tgt.Sections[k].Name);
         for (int k = 0; k < tgt.EventsExtra.Count; k++) tgt.EventsExtra[k] = new TickLine(keep.Tick(tgt.EventsExtra[k].Tick), tgt.EventsExtra[k].Text);
+        RemapVocals(tgt.Vocals, keep.Tick);
         tgt.SyncExtra.RemoveAll(x => x.Text.StartsWith("A ")); // anchors refer to the old tempo map
         log.Add($"tempo map imported ({tgt.Tempos.Count} tempo changes); existing notes re-timed to keep their position");
     }

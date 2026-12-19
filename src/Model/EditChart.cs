@@ -131,8 +131,10 @@ public class EditChart
     public List<TsEv> TimeSigs = new();
     public List<SectionEv> Sections = new();
     public List<TickLine> SyncExtra = new();   // anchors (A) and anything unknown in [SyncTrack]
-    public List<TickLine> EventsExtra = new(); // lyrics, phrase markers, other global events
+    public List<TickLine> EventsExtra = new(); // other global events (lyrics and phrase markers live in Vocals)
     public readonly Track[,] Tracks = new Track[InstInfo.Count, 4];
+    /// <summary>PART VOCALS (from notes.mid) or the [Events] lyrics and phrases (from notes.chart).</summary>
+    public VocalTrack Vocals = new();
     public List<(string Name, List<string> Lines)> UnknownSections = new();
     /// <summary>Notes about data that could not be kept when importing (e.g. MIDI vocals).</summary>
     public List<string> ImportWarnings = new();
@@ -170,6 +172,7 @@ public class EditChart
         Track.StableSortByTick(SyncExtra);
         Track.StableSortByTick(EventsExtra);
         foreach (var t in Tracks) t.Sort();
+        Vocals.Sort();
         RebuildTempoMap();
     }
 
@@ -191,6 +194,7 @@ public class EditChart
             foreach (var p in t.StarPower) last = Math.Max(last, p.End);
         }
         foreach (var s in Sections) last = Math.Max(last, s.Tick);
+        last = Math.Max(last, Vocals.LastTick());
         foreach (var x in Tempos) last = Math.Max(last, x.Tick);
         return last;
     }
