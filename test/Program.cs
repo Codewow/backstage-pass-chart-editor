@@ -154,6 +154,69 @@ foreach (var (song, isMid) in mids.Select(s => (s, true)).Concat(charts.Select(s
     catch (Exception e) { failures++; songFail++; Console.WriteLine($"  FAIL {song.RelPath}: {e.GetType().Name}: {e.Message}"); }
 }
 Console.WriteLine($"\nRound trip: {ok} ok, {songFail} with differences, {mids.Count} mid + {charts.Count} chart sources, {notesCompared} notes compared, total check failures={failures}");
+
+// ---- 3. notes.mid writer: whole MIDI part of the library (or the sample with "sample" as 3rd arg) ----
+{
+    var midSet = args.Length > 2 && args[2] == "sample" ? mids : all.Where(s => s.HasMid).ToList();
+    int same = 0, regenOk = 0, bad = 0, verbatimTracks = 0; long regenNotes = 0;
+    int before3 = failures;
+    var outMid = Path.Combine(tmpRoot, "out.mid");
+    foreach (var song in midSet)
+    {
+        int f0 = failures;
+        string tag = $"[mid-writer] {song.RelPath}";
+        try
+        {
+            var ini = song.ReadIni();
+            var opt = SongOptions.FromIni(ini);
+            var co = new ChartOptions { HopoThresholdTicks = opt.HopoFrequency, EighthNoteHopo = opt.EighthNoteHopo, SustainCutoffTicks = opt.SustainCutoff, ProDrums = opt.ProDrums, FiveLaneDrums = opt.FiveLaneDrums };
+            var path = SongFolder.FindFile(song.Folder, "notes.mid");
+            var orig = File.ReadAllBytes(path);
+            var edit = MidiImport.Load(path, ini);
+            if (edit.Origin == null) { Check(false, tag + ": no origin"); continue; }
+            if (edit.Origin.File.Format == 0) { Console.WriteLine($"  skip type-0 MIDI {song.RelPath}"); continue; }
+
+            // a) nothing edited -> identical file (all chunks verbatim; header rebuilt the same way)
+            var r0 = MidiWriter.Write(edit, opt);
+            var origFile = MidiFile.Parse(orig);
+            bool chunksSame = r0.Bytes.AsSpan(14).SequenceEqual(orig.AsSpan(8 + ((orig[4] << 24) | (orig[5] << 16) | (orig[6] << 8) | orig[7])));
+            Check(chunksSame && r0.Regenerated.Count == 0, $"{tag}: unedited save not identical (regenerated: {string.Join(",", r0.Regenerated)})");
+            if (r0.Bytes.AsSpan().SequenceEqual(orig)) same++;
+
+            // b) every editable track regenerated -> same game data; other tracks byte-identical
+            var r1 = MidiWriter.Write(edit, opt, forceRegenerate: true);
+            File.WriteAllBytes(outMid, r1.Bytes);
+            var a = ChartProcessor.Process(MidiReader.Read(path), co);
+            var bm = MidiReader.Read(outMid);
+            var b = ChartProcessor.Process(bm, co);
+            regenNotes += CompareAll(a, b, tag);
+            var va = a.Model.VenueText; var vb = bm.VenueText;
+            Check(va.Count == vb.Count && va.Zip(vb).All(x => x.First == x.Second), $"{tag}: venue text {va.Count} vs {vb.Count}");
+            var outFile = MidiFile.Parse(r1.Bytes);
+            var editable = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "PART GUITAR", "T1 GEMS", "PART BASS", "PART RHYTHM", "PART DRUMS", "EVENTS" };
+            var oc = origFile.Chunks; var nc = outFile.Chunks;
+            int firstTrack = oc.FindIndex(c => c.IsTrack);
+            for (int i = 0; i < oc.Count; i++)
+            {
+                if (i == firstTrack || (oc[i].IsTrack && editable.Contains(oc[i].Name ?? ""))) continue;
+                if (i < nc.Count && oc[i].Raw.AsSpan().SequenceEqual(nc[i].Raw)) verbatimTracks++;
+                else Check(false, $"{tag}: track '{oc[i].Name}' not byte-identical");
+            }
+            // regenerated tracks keep every non-gameplay event (animations, text events...)
+            for (int i = 0; i < oc.Count; i++)
+            {
+                if (!oc[i].IsTrack || i >= nc.Count) continue;
+                int keepA = oc[i].Events.Count(e => !e.IsNote && !e.IsSysex && !(e.IsMeta && e.MetaType is 0x2F or 0x51 or 0x58));
+                int keepB = nc[i].Events.Count(e => !e.IsNote && !e.IsSysex && !(e.IsMeta && e.MetaType is 0x2F or 0x51 or 0x58));
+                if (keepA != keepB) Check(false, $"{tag}: track '{oc[i].Name}' meta events {keepA} -> {keepB}");
+            }
+            if (failures == f0) regenOk++; else bad++;
+        }
+        catch (Exception e) { bad++; Check(false, $"{tag}: {e.GetType().Name}: {e.Message}"); }
+    }
+    Console.WriteLine($"\nMIDI writer: {midSet.Count} files; unedited save byte-identical: {same}; regenerated OK: {regenOk}, with differences: {bad}; {regenNotes} notes compared; {verbatimTracks} other tracks verified byte-identical");
+}
+
 return failures == 0 ? 0 : 1;
 
 long CompareAll(ProcessedChart a, ProcessedChart b, string tag)
