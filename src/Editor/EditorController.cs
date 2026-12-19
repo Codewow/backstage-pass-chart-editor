@@ -56,6 +56,8 @@ internal sealed partial class EditorController
         if (IsOpen) Close(); else Open();
     }
 
+    internal void OpenExternal() { if (IsOpen) return; _lastToggle = Now; Open(); }
+
     void Open()
     {
         IsOpen = true;

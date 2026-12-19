@@ -19,6 +19,9 @@ public class EditorHost : MonoBehaviour
         try { useGUILayout = false; } catch { }
     }
 
+    /// <summary>Opens the editor (called from the Backstage menu on the main thread).</summary>
+    public static void OpenFromHub() { _controller ??= new EditorController(); _controller.OpenExternal(); }
+
     void Update() => _controller?.Update();
 
     void OnGUI() => _controller?.OnGUI();

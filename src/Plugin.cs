@@ -12,6 +12,7 @@ using UnityEngine;
 
 namespace BackstagePass.ChartEditor;
 
+[BepInDependency("local.backstagepass.modmanager", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInPlugin(Guid, "Backstage Pass Chart Editor", "0.3.0")]
 public class Plugin : BasePlugin
 {
@@ -45,6 +46,7 @@ public class Plugin : BasePlugin
         try { InputBlock.Apply(new Harmony(Guid)); }
         catch (Exception e) { L.LogWarning("Input blocking hooks failed: " + e.Message); }
         L.LogInfo($"Chart editor ready. Press {ToggleKey.Value} in the menus. Songs folder: {SongsFolder.Value}");
+            HubRegistration.TryRegister(Log);
     }
 
     static string DefaultSongsFolder()
