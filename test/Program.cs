@@ -155,6 +155,147 @@ foreach (var (song, isMid) in mids.Select(s => (s, true)).Concat(charts.Select(s
 }
 Console.WriteLine($"\nRound trip: {ok} ok, {songFail} with differences, {mids.Count} mid + {charts.Count} chart sources, {notesCompared} notes compared, total check failures={failures}");
 
+// ---- 4. duplicates, time remap, auto-align, merge ----
+{
+    // 4a. grouping on the real library
+    var swd = Stopwatch.StartNew();
+    var groups = Duplicates.Find(all);
+    Console.WriteLine($"\nDuplicates: {groups.Count} groups covering {groups.Sum(g => g.Count)} folders ({swd.ElapsedMilliseconds} ms)");
+    var keyOnly = all.GroupBy(x => x.DupKey).Count(g => g.Count() > 1);
+    Console.WriteLine($"  (name-only matches: {keyOnly} groups; length check split/removed {keyOnly - groups.Count} net)");
+    foreach (var g in groups.OrderByDescending(g => g.Count).ThenBy(g => g[0].Name).Take(12))
+    {
+        Console.WriteLine($"  x{g.Count} {g[0].Artist} - {g[0].Name}");
+        foreach (var c in g.Take(4))
+        {
+            var sum = CopySummary.Of(c);
+            Console.WriteLine($"      {c.RelPath}  [{sum.Format} res {sum.Resolution}, {sum.DurationSec:0}s, delay {c.DelayMs}] {sum.PartsText()}");
+        }
+    }
+    Check(Duplicates.Normalize("The Beatles") == Duplicates.Normalize("Beatles"), "norm: leading The");
+    Check(Duplicates.Normalize("Motörhead") == Duplicates.Normalize("Motorhead"), "norm: diacritics");
+    Check(Duplicates.Normalize("Song Name (Live)") == Duplicates.Normalize("song name"), "norm: suffix");
+    Check(Duplicates.Normalize("Rock & Roll") == Duplicates.Normalize("Rock and Roll!"), "norm: & and punctuation");
+
+    // 4b. remap
+    var a = EditChart.CreateNew(192, 120);
+    var same = EditChart.CreateNew(192, 120);
+    var r1 = new TimeRemap(a.Map, same, 0);
+    Check(Enumerable.Range(0, 5000).All(t => r1.Tick(t * 7) == t * 7), "remap identity");
+    var hi = EditChart.CreateNew(480, 120);
+    var r2 = new TimeRemap(a.Map, hi, 0);
+    Check(r2.Tick(192) == 480 && r2.Tick(96) == 240 && r2.Tick(12) == 30, "remap 192->480");
+    Check(r2.Tick(1) == 0, "1 tick off-grid (2.6 ms) snaps to the 480 grid within the 3 ms tolerance");
+    var a240 = EditChart.CreateNew(192, 240); // 1 tick = 1.3 ms at 240 BPM -> 2.5 ticks at 480 = 1.3 ms < 3 ms
+    Check(new TimeRemap(a240.Map, EditChart.CreateNew(480, 240), 0, 0.001).Tick(1) is 2 or 3, "no snap with a tight tolerance");
+    Check(r2.Tick(64) == 160, "remap triplet 192->480");
+    var slow = EditChart.CreateNew(192, 60);
+    var r3 = new TimeRemap(a.Map, slow, 0);
+    Check(r3.Tick(768) == 384 && r3.Tick(100) == 50, "remap 120->60 BPM");
+    var r4 = new TimeRemap(a.Map, same, 0.5); // e.g. source delay 500 ms, target 0
+    Check(r4.Tick(0) == 192 && r4.Tick(192) == 384, "remap with delay shift");
+    var varTempo = EditChart.CreateNew(192, 120);
+    varTempo.Tempos.Add(new TempoEv(768, 180000)); varTempo.Normalize();
+    var r5 = new TimeRemap(a.Map, varTempo, 0);
+    // 4 s at 120 BPM = tick 1536 in source; target: 2 s to tick 768, then 2 s at 180 BPM = 1152 ticks -> 1920
+    Check(r5.Tick(1536) == 1920, $"remap across tempo change ({r5.Tick(1536)})");
+    var odd = new TimeRemap(a.Map, same, 0.0013); // 1.3 ms: snaps back to the grid
+    Check(odd.Tick(192) == 192, "snap within tolerance");
+    var off = new TimeRemap(a.Map, same, 0.010);  // 10 ms: kept exact
+    Check(off.Tick(192) == 196, $"no snap beyond tolerance ({off.Tick(192)})");
+
+    // 4c. auto-align on synthetic offsets using a real chart's onsets
+    var realChart = ChartFiles.Load(charts.First(c => ChartIO.Read(SongFolder.FindFile(c.Folder, "notes.chart")).Get(Inst.Guitar, 3).Notes.Count > 200), out _);
+    var on = Align.Onsets(realChart, realChart.Get(Inst.Guitar, 3));
+    var rng = new Random(1);
+    foreach (var shift in new[] { 0.0, 0.237, -1.5, 4.321 })
+    {
+        var tgtOn = on.Where(_ => rng.NextDouble() > 0.1).Select(x => x + shift + (rng.NextDouble() - 0.5) * 0.006).ToList();
+        var res = Align.ByOnsets(on, tgtOn);
+        Console.WriteLine($"  align onsets, true {shift * 1000:+0;-0} ms -> {res}");
+        Check(Math.Abs(res.OffsetSec - shift) < 0.004 && res.Confidence > 0.8, $"onset align {shift}");
+    }
+    // audio-envelope alignment on a synthetic click track
+    {
+        double len = 60, shift = 0.237; double hop = 0.01;
+        var clicks = new List<double>(); double tt = 0.3; while (tt < len - 1) { clicks.Add(tt); tt += 0.12 + rng.NextDouble() * 0.5; }
+        float[] Render(double sh)
+        {
+            var e = new float[(int)(len / hop)];
+            for (int i = 0; i < e.Length; i++) e[i] = 0.001f * (float)rng.NextDouble();
+            foreach (var c in clicks) { int k = (int)Math.Round((c + sh) / hop); if (k >= 0 && k + 3 < e.Length) { e[k] += 1; e[k + 1] += 0.5f; e[k + 2] += 0.25f; } }
+            return e;
+        }
+        var res = Align.ByEnvelope(Align.OnsetStrength(Render(0)), Align.OnsetStrength(Render(shift)), hop);
+        Console.WriteLine($"  align audio envelope, true +237 ms -> {res}");
+        Check(Math.Abs(res.OffsetSec - shift) < 0.011, "envelope align");
+    }
+
+    // 4d. merge from a different-resolution/tempo copy with undo/redo
+    var tgt = EditChart.CreateNew(480, 100);
+    var srcC = EditChart.CreateNew(192, 120);
+    var sg = srcC.Get(Inst.Guitar, 3);
+    for (int k = 0; k < 64; k++) sg.Put(new Note(k * 96, 1 + k % 5, k % 8 == 0 ? 192 : 0, k % 7 == 3 ? NoteFlags.Forced : NoteFlags.None));
+    sg.StarPower.Add(new Phrase(0, 768));
+    srcC.Get(Inst.Drums, 3).Put(new Note(0, 0)); srcC.Get(Inst.Drums, 3).Put(new Note(96, 2, 0, NoteFlags.Cymbal));
+    srcC.Sections.Add(new SectionEv(768, "Verse"));
+    srcC.Normalize();
+    var srcStyles = NoteTypes.Compute(sg, 65);
+    var fake = new SongFolder { Folder = tmpRoot, Name = "merge-test" };
+    var ses = new BackstagePass.ChartEditor.Editor.EditSession(fake, tgt, null);
+    tgt.Get(Inst.Drums, 3).Put(new Note(0, 1));
+    var plan = new MergePlan { Source = srcC, OffsetSec = 0.25, Sections = true };
+    for (int d = 0; d < 4; d++) { plan.Parts[(int)Inst.Guitar, d] = true; plan.Parts[(int)Inst.Drums, d] = true; }
+    plan.Mode[(int)Inst.Drums] = PartMode.FillMissing;
+    foreach (var line in Merger.Preview(tgt, plan)) Console.WriteLine("  preview: " + line);
+    var log = ses.ApplyMerge(plan);
+    var tg = tgt.Get(Inst.Guitar, 3);
+    Check(tg.Notes.Count == 64 && tgt.Get(Inst.Drums, 3).Notes.Count == 1, "merge counts / fill-missing kept target drums");
+    // timing: every note keeps its absolute time (+250 ms)
+    bool timesOk = true;
+    for (int k = 0; k < 64; k++)
+    {
+        double want = srcC.Map.TickToSec(sg.Notes[k].Tick) + 0.25, got = tgt.Map.TickToSec(tg.Notes[k].Tick);
+        if (Math.Abs(want - got) > 0.0016) timesOk = false;
+    }
+    Check(timesOk, "merged note times");
+    var tgtStyles = NoteTypes.Compute(tg, 65 * 480 / 192);
+    Check(Enumerable.Range(0, 64).All(k => tgtStyles[k] == srcStyles[k]), "strum/HOPO preserved across tempo/resolution change");
+    Check(tg.StarPower.Count == 1 && tgt.Sections.Count == 1, "merged star power + sections");
+    Check(Math.Abs(tgt.Map.TickToSec(tgt.Sections[0].Tick) - 2.25) < 0.002, "section time");
+    ses.Undo();
+    Check(tgt.Get(Inst.Guitar, 3).Notes.Count == 0 && tgt.Get(Inst.Drums, 3).Notes.Count == 1 && tgt.Sections.Count == 0, "merge undo");
+    ses.Redo();
+    Check(tgt.Get(Inst.Guitar, 3).Notes.Count == 64 && tgt.Sections.Count == 1, "merge redo");
+    Check(srcC.Get(Inst.Guitar, 3).Notes.Count == 64 && srcC.Resolution == 192, "source untouched");
+    // tempo-map import keeps existing target notes in place
+    var t2 = EditChart.CreateNew(480, 100);
+    t2.Get(Inst.Bass, 3).Put(new Note(4800, 2)); t2.Normalize();
+    double bassSec = t2.Map.TickToSec(4800);
+    var plan2 = new MergePlan { Source = srcC, TempoMap = true };
+    plan2.Parts[(int)Inst.Guitar, 3] = true;
+    Merger.Apply(t2, plan2);
+    Check(t2.Tempos[0].MilliBpm == 120000 && Math.Abs(t2.Map.TickToSec(t2.Get(Inst.Bass, 3).Notes[0].Tick) - bassSec) < 0.001
+          && t2.Get(Inst.Guitar, 3).Notes[1].Tick == 240, "tempo map import");
+
+    // 4e. note-based auto-align across real duplicate copies (report only)
+    int shown = 0;
+    foreach (var g in groups)
+    {
+        if (shown >= 8) break;
+        try
+        {
+            var A = ChartFiles.Load(g[0], out var sa); var B = ChartFiles.Load(g[1], out var sb);
+            if (sa == null || sb == null) continue;
+            var res = Align.ByNotes(A, B, (g[0].DelayMs - g[1].DelayMs) / 1000.0);
+            if (!res.Ok) continue;
+            shown++;
+            Console.WriteLine($"  copies {g[0].Name}: {Path.GetFileName(Path.GetDirectoryName(g[0].Folder))} -> {Path.GetFileName(Path.GetDirectoryName(g[1].Folder))}: {res}");
+        }
+        catch { }
+    }
+}
+
 // ---- 3. notes.mid writer: whole MIDI part of the library (or the sample with "sample" as 3rd arg) ----
 {
     var midSet = args.Length > 2 && args[2] == "sample" ? mids : all.Where(s => s.HasMid).ToList();

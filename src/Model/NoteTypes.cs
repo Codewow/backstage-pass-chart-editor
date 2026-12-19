@@ -73,6 +73,26 @@ public static class NoteTypes
         return res;
     }
 
+    /// <summary>Sets forced/tap flags so each chord gets <paramref name="desired"/>[tick] under the given HOPO threshold.</summary>
+    public static void Apply(Track t, IReadOnlyDictionary<long, NoteStyle> desired, long hopoThreshold)
+    {
+        var notes = t.Notes;
+        int i = 0, prevMask = 0; long prevTick = long.MinValue;
+        while (i < notes.Count)
+        {
+            long tick = notes[i].Tick; int start = i, mask = 0, count = 0; bool hasOpen = false;
+            for (; i < notes.Count && notes[i].Tick == tick; i++) { count++; if (notes[i].Lane == 0) hasOpen = true; else mask |= 1 << notes[i].Lane; }
+            if (hasOpen && count == 1) mask = 1;
+            bool natural = Natural(mask, tick, prevMask, prevTick, hopoThreshold);
+            if (desired.TryGetValue(tick, out var want))
+            {
+                var flags = want == NoteStyle.Tap ? NoteFlags.Tap : (want == NoteStyle.Hopo) != natural ? NoteFlags.Forced : NoteFlags.None;
+                for (int k = start; k < i; k++) { var n = notes[k]; n.Flags = (n.Flags & ~(NoteFlags.Forced | NoteFlags.Tap)) | flags; notes[k] = n; }
+            }
+            prevMask = mask; prevTick = tick;
+        }
+    }
+
     public static bool Natural(int mask, long tick, int prevMask, long prevTick, long threshold) =>
         BitCount(mask) == 1
         && prevTick != long.MinValue

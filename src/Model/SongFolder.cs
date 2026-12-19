@@ -16,6 +16,11 @@ public class SongFolder
     public string Name, Artist, Charter;
     public bool HasChart, HasMid;
     public string SearchKey;
+    public long IniLengthMs;     // song.ini song_length (0 = unknown)
+    public long DelayMs;         // song.ini delay
+    /// <summary>Other folders that look like the same song (including this one), or null.</summary>
+    public List<SongFolder> Copies;
+    public string DupKey;
 
     public string ChartPath => Path.Combine(Folder, "notes.chart");
     public string MidPath => Path.Combine(Folder, "notes.mid");
@@ -76,6 +81,8 @@ public class SongFolder
                     Artist = Clean(d.GetValueOrDefault("artist")) ?? "",
                     Charter = Clean(d.GetValueOrDefault("charter") ?? d.GetValueOrDefault("frets")) ?? "",
                 };
+                s.IniLengthMs = long.TryParse(d.GetValueOrDefault("song_length")?.Trim(), out var len) ? len : 0;
+                s.DelayMs = long.TryParse(d.GetValueOrDefault("delay")?.Trim(), out var dl) ? dl : 0;
                 s.Refresh();
                 s.SearchKey = (s.Name + " " + s.Artist + " " + s.RelPath).ToLowerInvariant();
                 list.Add(s);

@@ -84,6 +84,8 @@ public class EditSession
         public Track Track;
         public List<TempoEv> Tempos; public List<TsEv> TimeSigs; public List<SectionEv> Sections;
         public HashSet<(long, int)> Selection;
+        public Track[,] All;                     // whole-chart edits (merge)
+        public List<TickLine> EventsExtra, SyncExtra;
     }
 
     Snapshot Take(string label) => new()
@@ -93,9 +95,24 @@ public class EditSession
         Selection = new(Selection),
     };
 
+    Snapshot TakeAll(string label)
+    {
+        var sn = Take(label);
+        sn.All = new Track[InstInfo.Count, 4];
+        for (int i = 0; i < InstInfo.Count; i++) for (int d = 0; d < 4; d++) sn.All[i, d] = Chart.Tracks[i, d].Clone();
+        sn.EventsExtra = new(Chart.EventsExtra); sn.SyncExtra = new(Chart.SyncExtra);
+        return sn;
+    }
+
     void Restore(Snapshot s)
     {
-        Chart.Tracks[(int)s.Inst, s.Diff] = s.Track;
+        if (s.All != null)
+        {
+            for (int i = 0; i < InstInfo.Count; i++) for (int d = 0; d < 4; d++) Chart.Tracks[i, d] = s.All[i, d];
+            Chart.EventsExtra.Clear(); Chart.EventsExtra.AddRange(s.EventsExtra);
+            Chart.SyncExtra.Clear(); Chart.SyncExtra.AddRange(s.SyncExtra);
+        }
+        else Chart.Tracks[(int)s.Inst, s.Diff] = s.Track;
         Chart.Tempos.Clear(); Chart.Tempos.AddRange(s.Tempos);
         Chart.TimeSigs.Clear(); Chart.TimeSigs.AddRange(s.TimeSigs);
         Chart.Sections.Clear(); Chart.Sections.AddRange(s.Sections);
@@ -120,7 +137,7 @@ public class EditSession
     {
         if (_undo.Count == 0) return null;
         var s = _undo[^1]; _undo.RemoveAt(_undo.Count - 1);
-        var cur = Take(s.Label);
+        var cur = s.All != null ? TakeAll(s.Label) : Take(s.Label);
         // the redo snapshot must describe the track the undo touches
         cur.Inst = s.Inst; cur.Diff = s.Diff; cur.Track = Chart.Tracks[(int)s.Inst, s.Diff].Clone();
         _redo.Add(cur);
@@ -132,11 +149,23 @@ public class EditSession
     {
         if (_redo.Count == 0) return null;
         var s = _redo[^1]; _redo.RemoveAt(_redo.Count - 1);
-        var cur = Take(s.Label);
+        var cur = s.All != null ? TakeAll(s.Label) : Take(s.Label);
         cur.Inst = s.Inst; cur.Diff = s.Diff; cur.Track = Chart.Tracks[(int)s.Inst, s.Diff].Clone();
         _undo.Add(cur);
         Restore(s);
         return s.Label;
+    }
+
+    /// <summary>Imports parts from another copy of the song as one undoable edit. The source chart is not modified.</summary>
+    public List<string> ApplyMerge(MergePlan plan)
+    {
+        _undo.Add(TakeAll("merge"));
+        if (_undo.Count > MaxUndo) _undo.RemoveAt(0);
+        _redo.Clear();
+        Selection.Clear();
+        var log = Merger.Apply(Chart, plan);
+        Changed();
+        return log;
     }
 
     // ------------------------------------------------------------------ notes
