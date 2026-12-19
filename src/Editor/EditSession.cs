@@ -41,12 +41,18 @@ public class EditSession
             if (Chart.Get((Inst)i, 3).Notes.Count > 0) { Inst = (Inst)i; break; }
     }
 
+    int _maxLane, _maxLaneVersion = -1; Track _maxLaneTrack;
     public int MaxLane
     {
         get
         {
             if (!IsDrums) return 5;
-            return Opt.FiveLaneDrums || Track.Notes.Any(n => n.Lane == 5) ? 5 : 4;
+            if (_maxLaneVersion != Version || _maxLaneTrack != Track)
+            {
+                _maxLane = Opt.FiveLaneDrums || Track.Notes.Any(n => n.Lane == 5) ? 5 : 4;
+                _maxLaneVersion = Version; _maxLaneTrack = Track;
+            }
+            return _maxLane;
         }
     }
 

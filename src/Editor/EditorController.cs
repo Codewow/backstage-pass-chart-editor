@@ -86,7 +86,9 @@ internal sealed partial class EditorController
 
     public void Shutdown()
     {
-        try { _audio?.Dispose(); } catch { }
+        // The game is quitting: FMOD releases every sound/channel group with its system, and calling into
+        // it here could race its own shutdown, so just drop the reference.
+        IsOpen = false;
         _audio = null;
     }
 

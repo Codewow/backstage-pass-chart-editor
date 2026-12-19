@@ -66,12 +66,18 @@ internal sealed partial class EditorController
 
     TempoMap Map => _s.Chart.Map;
     long CursorTick => _s.Chart.Snap(Map.SecToTick(_viewSec), SnapStep);
+    double _chartEndSec; int _chartEndVersion = -1; EditSession _chartEndSession;
     double SongLengthSec
     {
         get
         {
-            double chartEnd = _s == null ? 0 : Map.TickToSec(_s.Chart.LastTick()) + 4;
-            return Math.Max(30, Math.Max(_audio?.LengthSec ?? 0, chartEnd));
+            if (_s == null) return 30;
+            if (_chartEndVersion != _s.Version || _chartEndSession != _s)
+            {
+                _chartEndSec = Map.TickToSec(_s.Chart.LastTick()) + 4;
+                _chartEndVersion = _s.Version; _chartEndSession = _s;
+            }
+            return Math.Max(30, Math.Max(_audio?.LengthSec ?? 0, _chartEndSec));
         }
     }
 
@@ -227,7 +233,7 @@ internal sealed partial class EditorController
                 else _s.SwitchTrack((Inst)(((int)_s.Inst + 1) % InstInfo.Count), _s.Diff);
                 SetStatus($"{InstInfo.Names[(int)_s.Inst]} {InstInfo.DiffNames[_s.Diff]}");
                 break;
-            case KeyCode.LeftBracket: _snapIdx = Math.Max(0, _snapIdx - 1); SnapView(); break;
+            case KeyCode.LeftBracket: _snapIdx = Math.Max(0, _snapIdx - 1); break;
             case KeyCode.RightBracket: _snapIdx = Math.Min(SnapDivs.Length - 1, _snapIdx + 1); break;
             case KeyCode.Comma: SetSpeed(_speed - 0.05f); break;
             case KeyCode.Period: SetSpeed(_speed + 0.05f); break;
@@ -273,7 +279,6 @@ internal sealed partial class EditorController
     {
         if (!double.TryParse(_bpmText.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var bpm) || bpm < 10 || bpm > 1000)
         { SetStatus("BPM must be a number between 10 and 1000", true); return; }
-        double keepSec = _viewSec;
         _s.SetTempo(tick, bpm);
         SeekTick(tick);
         SetStatus($"tempo {bpm:0.###} BPM at {Where(tick)}");

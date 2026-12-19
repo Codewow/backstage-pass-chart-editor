@@ -47,10 +47,70 @@ void Check(bool ok, string what) { if (!ok) { failures++; Console.WriteLine("  F
     Check(m.Tempos.Count == 2 && m.TimeSigs.Count == 2 && m.Sections.Count == 1 && pc.Guitar.StarPower.Count == 1, "sync/sections/sp");
 }
 
-// ---- 2. library sample ----
+// ---- 1b. editing operations + save/backup behaviour in a throwaway song folder ----
 var sw = Stopwatch.StartNew();
 var all = SongFolder.Scan(root);
-Console.WriteLine($"\nScanned {all.Count} song folders in {sw.ElapsedMilliseconds} ms (chart={all.Count(s => s.HasChart)} mid={all.Count(s => s.HasMid)} none={all.Count(s => !s.HasChart && !s.HasMid)})");
+var scanMs = sw.ElapsedMilliseconds;
+{
+    var folder = Path.Combine(tmpRoot, "FakeSong");
+    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+    Directory.CreateDirectory(folder);
+    File.WriteAllText(Path.Combine(folder, "song.ini"), "[song]\nname = Fake\nartist = Tester\ncharter = me\n");
+    var song = SongFolder.Scan(tmpRoot).Single(s => s.Folder == folder);
+    var chart = ChartFiles.Load(song, out var src);
+    Check(src == null && chart.Tempos.Count == 1 && chart.Tempos[0].MilliBpm == 120000, "new chart defaults");
+    var es = new BackstagePass.ChartEditor.Editor.EditSession(song, chart, src);
+    es.ToggleNote(0, 1); es.ToggleNote(0, 2); es.ToggleNote(192, 0); es.ToggleNote(192, 3); // fret replaces open
+    Check(es.Track.Notes.Count == 3 && es.Track.Find(192, 0) < 0, "open/fret exclusivity");
+    es.SelectRange(0, 0, 0, 5, false);
+    Check(es.Selection.Count == 2, "box select");
+    es.ToggleChordFlag(NoteFlags.Forced, 0);
+    Check(es.Track.Notes.Where(n => n.Tick == 0).All(n => n.Has(NoteFlags.Forced)), "forced on chord");
+    Check(es.Copy() == 2 && es.Paste(768) == 2 && es.Track.Notes.Count == 5, "copy/paste");
+    es.SetChordSustain(768, 960, true);
+    Check(es.Track.Notes.Where(n => n.Tick == 768).All(n => n.Len == 192), "chord sustain");
+    Check(es.MoveSelection(96, 0).StartsWith("moved") && es.Track.Find(864, 1) >= 0, "move selection");
+    es.ToggleStarPower(0);
+    Check(es.Track.StarPower.Count == 1 && es.Track.StarPower[0].Tick == 864, "star power from selection");
+    es.SetTempo(768, 140); es.SetTimeSig(768, 7, 8); es.AddSection(0, "Intro");
+    int before = es.Track.Notes.Count;
+    es.Undo(); es.Undo(); es.Undo();
+    Check(es.Chart.Tempos.Count == 1 && es.Chart.TimeSigs.Count == 1 && es.Chart.Sections.Count == 0, "undo sync edits");
+    es.Redo();
+    Check(es.Chart.Tempos.Count == 2 && es.Chart.Map.TickToSec(768) == 2.0, "redo tempo");
+    es.SwitchTrack(Inst.Drums, 3); es.NewDrumCymbal = true;
+    es.ToggleNote(0, 0); es.ToggleNote(0, 2); es.ToggleDrumFlag(NoteFlags.DoubleKick, 0);
+    Check(es.Track.Notes.Count == 2 && es.Track.Notes[1].Has(NoteFlags.Cymbal) && es.Track.Notes[0].Has(NoteFlags.DoubleKick), "drum note flags");
+    es.Undo();
+    Check(es.Inst == Inst.Drums && !es.Track.Notes[0].Has(NoteFlags.DoubleKick), "undo drum flag");
+
+    // save #1 creates notes.chart without backup; save #2 backs up first
+    var msg1 = ChartFiles.Save(song, es.Chart, false);
+    var msg2 = ChartFiles.Save(song, es.Chart, false);
+    var baks = Directory.GetFiles(folder, "notes.chart.bak-*");
+    Check(File.Exists(song.ChartPath) && baks.Length == 1 && !msg1.Contains("backup") && msg2.Contains("backup"), $"backup on overwrite ({msg1} | {msg2})");
+    Check(File.ReadAllText(baks[0]) == File.ReadAllText(song.ChartPath), "backup content");
+    Check(!Directory.GetFiles(folder, "*.tmp-editor").Any(), "no temp files left");
+    // notes.mid is renamed (never deleted) only when asked
+    var someMid = all.FirstOrDefault(s => s.HasMid);
+    if (someMid != null)
+    {
+        File.Copy(SongFolder.FindFile(someMid.Folder, "notes.mid"), Path.Combine(folder, "notes.mid"));
+        song.Refresh();
+        ChartFiles.Save(song, es.Chart, false);
+        Check(File.Exists(Path.Combine(folder, "notes.mid")), "mid kept when not asked");
+        var msg3 = ChartFiles.Save(song, es.Chart, true);
+        Check(!File.Exists(Path.Combine(folder, "notes.mid")) && Directory.GetFiles(folder, "notes.mid.bak-*").Length == 1, "mid moved to backup: " + msg3);
+    }
+    var reread = ChartFiles.Load(song, out _);
+    Check(reread.Get(Inst.Guitar, 3).Notes.Count == before && reread.Get(Inst.Drums, 3).Notes.Count == 2, "reload saved chart");
+    var pcs = ChartProcessor.Process(ChartFileReader.Read(song.ChartPath), new ChartOptions());
+    Check(pcs.Guitar.Diffs[3].Notes.Count == 3 && pcs.Guitar.StarPower.Count == 1, "saved chart readable by loader");
+    Console.WriteLine($"edit/save tests done ({Directory.GetFiles(folder).Length} files in temp song folder)");
+}
+
+// ---- 2. library sample ----
+Console.WriteLine($"\nScanned {all.Count} song folders in {scanMs} ms (chart={all.Count(s => s.HasChart)} mid={all.Count(s => s.HasMid)} none={all.Count(s => !s.HasChart && !s.HasMid)})");
 
 List<SongFolder> Pick(IEnumerable<SongFolder> src)
 {
