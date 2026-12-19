@@ -32,6 +32,13 @@ internal static class Fmod
     [DllImport(Lib, EntryPoint = "FMOD_Sound_Release")] public static extern int SoundRelease(IntPtr sound);
     [DllImport(Lib, EntryPoint = "FMOD_Sound_GetLength")] public static extern int SoundGetLength(IntPtr sound, out uint length, uint unit);
 
+    public const uint TIMEUNIT_PCMBYTES = 4;
+    public const int FORMAT_PCM16 = 2, FORMAT_PCMFLOAT = 5;
+    [DllImport(Lib, EntryPoint = "FMOD_Sound_GetFormat")] public static extern int SoundGetFormat(IntPtr sound, out int type, out int format, out int channels, out int bits);
+    [DllImport(Lib, EntryPoint = "FMOD_Sound_GetDefaults")] public static extern int SoundGetDefaults(IntPtr sound, out float frequency, out int priority);
+    [DllImport(Lib, EntryPoint = "FMOD_Sound_Lock")] public static extern int SoundLock(IntPtr sound, uint offset, uint length, out IntPtr ptr1, out IntPtr ptr2, out uint len1, out uint len2);
+    [DllImport(Lib, EntryPoint = "FMOD_Sound_Unlock")] public static extern int SoundUnlock(IntPtr sound, IntPtr ptr1, IntPtr ptr2, uint len1, uint len2);
+
     [DllImport(Lib, EntryPoint = "FMOD_Channel_SetPosition")] public static extern int ChannelSetPosition(IntPtr channel, uint position, uint unit);
     [DllImport(Lib, EntryPoint = "FMOD_Channel_GetPosition")] public static extern int ChannelGetPosition(IntPtr channel, out uint position, uint unit);
     [DllImport(Lib, EntryPoint = "FMOD_Channel_IsPlaying")] public static extern int ChannelIsPlaying(IntPtr channel, out int playing);

@@ -291,7 +291,8 @@ internal sealed partial class EditorController
         (null, "GENERAL"),
         ("F8", "open / close the editor (your work stays open in memory)"),
         ("F1 / Ctrl+O", "this help / song browser"),
-        ("Ctrl+S", "save notes.chart (an existing file is backed up first)"),
+        ("Ctrl+S", "save: MIDI songs -> notes.mid (other tracks kept), others -> notes.chart; old file backed up first"),
+        ("Ctrl+M", "merge parts from another copy of this song (browser shows copies as x2, x3...)"),
         ("Ctrl+Z / Ctrl+Y", "undo / redo (also Ctrl+Shift+Z)"),
         ("Esc", "clear selection, close dialog, leave a text field"),
         ("", ""),
@@ -320,6 +321,7 @@ internal sealed partial class EditorController
         ("", ""),
         (null, "Gems: plain = strum, white ring = HOPO, dark centre = tap. Drums: square = tom, ring = cymbal."),
         (null, "The game reads star power from Expert only. notes.mid takes priority over notes.chart."),
+        (null, "Merge: pick a copy, set/auto-detect the offset (source notes show as outlines; play to check), tick parts, Apply. Undo with Ctrl+Z."),
     };
 
     void DrawHelp()

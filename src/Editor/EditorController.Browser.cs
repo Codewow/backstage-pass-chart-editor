@@ -17,7 +17,8 @@ internal sealed partial class EditorController
     string _scanError;
     string _search = "";
     string _filterKey;
-    bool _onlyUncharted;
+    bool _onlyUncharted, _onlyCopies;
+    volatile int _dupGroups;
     List<SongFolder> _filtered = new();
     int _browserTop, _browserSel;
     bool _focusSearch = true;
@@ -32,6 +33,7 @@ internal sealed partial class EditorController
             try
             {
                 var list = SongFolder.Scan(root, n => _scanCount = n);
+                try { _dupGroups = Duplicates.Find(list).Count; } catch (Exception e) { Plugin.L.LogWarning("duplicate search: " + e.Message); }
                 if (list.Count == 0) _scanError = Directory.Exists(root) ? $"No song.ini found under {root}" : $"Songs folder not found: {root} (set SongsFolder in the config)";
                 _songs = list;
             }
@@ -42,11 +44,11 @@ internal sealed partial class EditorController
 
     void RefilterIfNeeded()
     {
-        var key = _search + "|" + _onlyUncharted + "|" + (_songs?.Count ?? -1);
+        var key = _search + "|" + _onlyUncharted + "|" + _onlyCopies + "|" + (_songs?.Count ?? -1);
         if (key == _filterKey || _songs == null) return;
         _filterKey = key;
         var terms = _search.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        _filtered = _songs.Where(s => (!_onlyUncharted || (!s.HasChart && !s.HasMid)) && terms.All(t => s.SearchKey.Contains(t))).ToList();
+        _filtered = _songs.Where(s => (!_onlyUncharted || (!s.HasChart && !s.HasMid)) && (!_onlyCopies || s.Copies != null) && terms.All(t => s.SearchKey.Contains(t))).ToList();
         _browserSel = Math.Clamp(_browserSel, 0, Math.Max(0, _filtered.Count - 1));
         _browserTop = 0;
     }
@@ -61,7 +63,10 @@ internal sealed partial class EditorController
         y += 44;
 
         Text(new Rect(x, y, 70, 28), "Search", _lbl);
-        int rows = Math.Max(1, (int)((H - y - 120) / RowH));
+        var selSong = _filtered.Count > 0 ? _filtered[Math.Clamp(_browserSel, 0, _filtered.Count - 1)] : null;
+        bool copiesBox = selSong?.Copies != null;
+        float boxH = copiesBox ? 46 + Math.Min(5, selSong.Copies.Count) * 40 : 0;
+        int rows = Math.Max(1, (int)((H - y - 120 - boxH) / RowH));
         RefilterIfNeeded();
 
         // keys first: the text field would otherwise eat Up/Down/Enter
@@ -93,9 +98,10 @@ internal sealed partial class EditorController
         if (_focusSearch) { GUI.FocusControl("cs_search"); _focusSearch = false; }
         if (input) _search = ns;
         if (Button(new Rect(x + 500, y, 190, 28), _onlyUncharted ? "Only without chart: ON" : "Only without chart: off", _onlyUncharted) && input) _onlyUncharted = !_onlyUncharted;
-        if (Button(new Rect(x + 700, y, 90, 28), "Rescan", false, !_scanning) && input) StartScan();
-        string info = _scanning ? $"Scanning... {_scanCount}" : _songs == null ? "" : $"{_filtered.Count} of {_songs.Count} songs   ({Plugin.SongsFolder.Value})";
-        Text(new Rect(x + 800, y, w - 800, 28), info, _lblSmall, new Color(0.75f, 0.75f, 0.8f));
+        if (Button(new Rect(x + 696, y, 150, 28), _onlyCopies ? "Only with copies: ON" : "Only with copies: off", _onlyCopies) && input) _onlyCopies = !_onlyCopies;
+        if (Button(new Rect(x + 852, y, 80, 28), "Rescan", false, !_scanning) && input) { _summaryRequested.Clear(); _summaries.Clear(); StartScan(); }
+        string info = _scanning ? $"Scanning... {_scanCount}" : _songs == null ? "" : $"{_filtered.Count} of {_songs.Count} songs, {_dupGroups} with copies   ({Plugin.SongsFolder.Value})";
+        Text(new Rect(x + 942, y, w - 942, 28), info, _lblSmall, new Color(0.75f, 0.75f, 0.8f));
         y += 40;
 
         if (_scanError != null) { Text(new Rect(x, y, w, 28), _scanError, _lbl, new Color(1f, 0.5f, 0.4f)); y += 30; }
@@ -121,6 +127,7 @@ internal sealed partial class EditorController
             string tag = s.HasMid ? "MID" : s.HasChart ? "CHART" : "NEW";
             var tagCol = s.HasMid ? new Color(1f, 0.8f, 0.4f) : s.HasChart ? new Color(0.5f, 1f, 0.6f) : new Color(0.6f, 0.8f, 1f);
             Text(new Rect(r.x + 8, r.y, 60, r.height), tag, _lblSmall, tagCol);
+            if (s.Copies != null) Text(new Rect(r.x + 48, r.y, 24, r.height), "x" + s.Copies.Count, _lblSmall, new Color(1f, 0.6f, 0.3f));
             Text(new Rect(r.x + 70, r.y, w * 0.32f, r.height), s.Name, _lbl);
             Text(new Rect(r.x + 70 + w * 0.32f, r.y, w * 0.22f, r.height), s.Artist, _lbl, new Color(0.85f, 0.85f, 0.9f));
             Text(new Rect(r.x + 70 + w * 0.54f, r.y, w * 0.46f - 80, r.height), s.RelPath, _lblSmall, new Color(0.6f, 0.6f, 0.65f));
@@ -139,9 +146,30 @@ internal sealed partial class EditorController
             var bar = new Rect(listR.xMax - 6, listR.y + pos * listR.height * (1 - frac), 6, Math.Max(20, listR.height * frac));
             Fill(bar, new Color(1, 1, 1, 0.3f));
         }
-        Text(new Rect(x, listR.yMax + 8, w, 24),
+        if (copiesBox) DrawCopiesBox(selSong, new Rect(x, listR.yMax + 6, w, boxH - 6));
+        Text(new Rect(x, listR.yMax + boxH + 8, w, 24),
             "Click a selected song (or double-click / Enter) to open it. NEW = no chart yet: the editor starts an empty 120 BPM 4/4 chart. " +
             "Saving writes notes.chart into that song folder.", _lblSmall, new Color(0.7f, 0.7f, 0.75f));
+    }
+
+    void DrawCopiesBox(SongFolder sel, Rect r)
+    {
+        Fill(r, new Color(1f, 0.6f, 0.3f, 0.06f));
+        RequestSummaries(sel.Copies);
+        Text(new Rect(r.x + 8, r.y + 2, r.width - 16, 22),
+            $"{sel.Copies.Count} copies of this song (same artist/title, length within 8 s). Open the one to keep, then use Merge... (Ctrl+M) to pull parts from the others.",
+            _lblSmall, new Color(1f, 0.75f, 0.45f));
+        float y = r.y + 26;
+        foreach (var c in sel.Copies.Take(5))
+        {
+            _summaries.TryGetValue(c, out var sum);
+            bool me = c == sel;
+            Text(new Rect(r.x + 8, y, r.width - 16, 20), (me ? "> " : "   ") + c.RelPath, _lblSmall, me ? Color.white : new Color(0.8f, 0.8f, 0.85f));
+            string line = sum == null ? "reading..." : sum.Error != null ? "error: " + sum.Error
+                : $"{sum.Format}  res {sum.Resolution}  {sum.DurationSec:0}s  delay {c.DelayMs} ms  charter {sum.Charter}  stems: {string.Join(",", sum.Stems)}    {sum.PartsText()}";
+            Text(new Rect(r.x + 24, y + 18, r.width - 32, 20), line, _lblSmall, new Color(0.6f, 0.9f, 0.7f));
+            y += 40;
+        }
     }
 
     void EnsureVisible(int rows)
@@ -181,6 +209,7 @@ internal sealed partial class EditorController
         _audio = null;
 
         _s = new EditSession(s, chart, source);
+        _merge = null;
         _viewSec = 0;
         _mode = Mode.Editor;
         _bpmText = (chart.Tempos[0].MilliBpm / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

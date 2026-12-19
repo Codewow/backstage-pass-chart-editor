@@ -16,7 +16,6 @@ namespace BackstagePass.ChartEditor;
 public class Plugin : BasePlugin
 {
     public const string Guid = "local.backstagepass.charteditor";
-    const string OldGuid = "local.backstagepass.charteditor";
     internal static ManualLogSource L;
 
     internal static ConfigEntry<string> SongsFolder;
@@ -29,7 +28,6 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         L = Log;
-        MigrateConfig();
         SongsFolder = Config.Bind("General", "SongsFolder", DefaultSongsFolder(),
             "Songs folder to browse (Clone Hero format: scanned recursively for song.ini). Defaults to the Backstage Pass loader setting.");
         ToggleKey = Config.Bind("General", "ToggleKey", "F8", "Key that opens/closes the editor (UnityEngine.KeyCode name).");
@@ -49,30 +47,12 @@ public class Plugin : BasePlugin
         L.LogInfo($"Chart editor ready. Press {ToggleKey.Value} in the menus. Songs folder: {SongsFolder.Value}");
     }
 
-    /// <summary>Carries settings over from the plugin's previous name (the old file is left in place).</summary>
-    void MigrateConfig()
-    {
-        try
-        {
-            var newCfg = Path.Combine(Paths.ConfigPath, Guid + ".cfg");
-            var oldCfg = Path.Combine(Paths.ConfigPath, OldGuid + ".cfg");
-            if (!File.Exists(newCfg) && File.Exists(oldCfg))
-            {
-                File.Copy(oldCfg, newCfg);
-                Config.Reload();
-                L.LogInfo($"Copied settings from {OldGuid}.cfg");
-            }
-        }
-        catch (Exception e) { L.LogWarning("Config migration failed: " + e.Message); }
-    }
-
     static string DefaultSongsFolder()
     {
         // Reuse the loader plugin's configured folder when present.
         try
         {
             var cfg = Path.Combine(Paths.ConfigPath, "local.backstagepass.cfg");
-            if (!File.Exists(cfg)) cfg = Path.Combine(Paths.ConfigPath, "local.backstagepass.cfg");
             if (File.Exists(cfg))
                 foreach (var line in File.ReadLines(cfg))
                 {

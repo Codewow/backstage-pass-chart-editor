@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)..\local.props" Condition="Exists('$(MSBuildThisFileDirectory)..\local.props')" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <LoaderSrc>$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
-    <LoaderSrc Condition="!Exists('$(LoaderSrc)')">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
+    <LoaderSrc Condition="'$(LoaderSrc)' == ''">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
   </PropertyGroup>
+  <!-- The offline test needs no game files; GameDir is not used here. -->
   <ItemGroup>
     <Compile Include="..\src\Model\*.cs" Link="Model\%(Filename).cs" />
     <Compile Include="..\src\Editor\EditSession.cs" Link="Editor\EditSession.cs" />

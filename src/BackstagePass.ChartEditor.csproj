@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Machine-specific paths (GameDir) live in the untracked ..\local.props; see local.props.example. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\local.props" Condition="Exists('$(MSBuildThisFileDirectory)..\local.props')" />
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
     <AssemblyName>BackstagePass.ChartEditor</AssemblyName>
@@ -7,10 +9,11 @@
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
-    <GameDir>D:\Steam\steamapps\common\GAME</GameDir>
-    <LoaderSrc>$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
-    <LoaderSrc Condition="!Exists('$(LoaderSrc)')">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
+    <LoaderSrc Condition="'$(LoaderSrc)' == ''">$(MSBuildThisFileDirectory)..\..\BackstagePass\src</LoaderSrc>
   </PropertyGroup>
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences;Build">
+    <Error Condition="'$(GameDir)' == ''" Text="GameDir is not set. Copy local.props.example to local.props and set the game folder (the one containing BepInEx)." />
+  </Target>
   <ItemGroup>
     <Reference Include="$(GameDir)\BepInEx\core\*.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\*.dll" Private="false" />

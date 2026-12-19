@@ -97,7 +97,7 @@ internal sealed partial class EditorController
 
         if (e.type == EventType.Repaint) DrawHighway(e);
         DrawTopBar(input);
-        DrawPanel(input);
+        if (_merge != null) DrawMergePanel(input); else DrawPanel(input);
         if (e.type == EventType.Repaint) DrawSeekBar();
     }
 
@@ -261,7 +261,7 @@ internal sealed partial class EditorController
             case KeyCode.P: SetStatus(_s.ToggleStarPower(cur)); break;
             case KeyCode.B: ApplyBpm(cur); break;
             case KeyCode.Q: TapTempo(); break;
-            case KeyCode.M: AddSection(cur); break;
+            case KeyCode.M: if (ctrl) OpenMerge(); else AddSection(cur); break;
             default: used = false; break;
         }
         if (used) e.Use();
@@ -527,6 +527,8 @@ internal sealed partial class EditorController
                 DrawGem(n, y, cols, styles == null ? NoteStyle.Strum : styles[i], sel, sp, 1f);
             }
 
+        DrawMergeGhost(tickBot, tickTop, cols);
+
         // ghost note under the mouse
         var mp = e.mousePosition;
         if (_drag == Drag.None && InHighway(mp) && !ModalOpen && !_help)
@@ -655,7 +657,10 @@ internal sealed partial class EditorController
         rx -= 80; if (Button(new Rect(rx, 6, 76, 28), "Close") && input) Close();
         rx -= 84; if (Button(new Rect(rx, 6, 80, 28), "Help") && input) _help = true;
         rx -= 104; if (Button(new Rect(rx, 6, 100, 28), "Songs...") && input) { _mode = Mode.Browser; _focusSearch = true; }
-        rx -= 124; if (Button(new Rect(rx, 6, 120, 28), _s.Dirty ? "Save *" : "Save", _s.Dirty) && input) Save();
+        rx -= 104; if (Button(new Rect(rx, 6, 100, 28), "Merge...", _merge != null) && input) { if (_merge == null) OpenMerge(); else _merge = null; }
+        bool midSong = _s.Chart.Origin != null;
+        if (midSong) { rx -= 114; if (Button(new Rect(rx, 6, 110, 28), "Save .chart") && input) SaveAsChart(); }
+        rx -= 144; if (Button(new Rect(rx, 6, 140, 28), (midSong ? "Save .mid" : "Save") + (_s.Dirty ? " *" : ""), _s.Dirty) && input) Save();
     }
 
     // ------------------------------------------------------------------ side panel
@@ -814,7 +819,8 @@ internal sealed partial class EditorController
     List<string> Warnings()
     {
         var l = new List<string>();
-        if (_s.Song.HasMid) l.Add("notes.mid exists: the game plays it instead of notes.chart (Save offers to back it up).");
+        if (_s.Chart.Origin != null) l.Add("MIDI song: Save writes notes.mid (vocals, venue and other tracks are kept).");
+        else if (_s.Song.HasMid) l.Add("notes.mid exists: the game plays it instead of notes.chart (Save offers to back it up).");
         string iniKey = _s.Inst switch { Inst.Guitar => "diff_guitar", Inst.Bass => "diff_bass", Inst.Rhythm => "diff_rhythm", Inst.Keys => "diff_keys", _ => "diff_drums" };
         if (_s.Ini.TryGetValue(iniKey, out var v) && v.Trim() == "-1" && _s.Track.Notes.Count > 0)
             l.Add($"song.ini has {iniKey} = -1, which hides this part in the game. Edit song.ini to change it.");
@@ -828,6 +834,31 @@ internal sealed partial class EditorController
     // ------------------------------------------------------------------ saving
 
     void Save()
+    {
+        if (_s == null) return;
+        if (_s.Chart.Origin != null) { DoSaveMid(); return; }
+        SaveAsChart();
+    }
+
+    void DoSaveMid()
+    {
+        try
+        {
+            var msg = ChartFiles.SaveMid(_s.Song, _s.Chart, out var warnings);
+            _s.Dirty = false;
+            _s.SourcePath = SongFolder.FindFile(_s.Song.Folder, "notes.mid");
+            SetStatus(msg);
+            foreach (var w in warnings) Plugin.L.LogWarning("save notes.mid: " + w);
+            if (warnings.Count > 0) ShowModal("Saved notes.mid, with notes:\n- " + string.Join("\n- ", warnings.Take(5)), ("OK", null));
+        }
+        catch (Exception ex)
+        {
+            Plugin.L.LogError("save mid: " + ex);
+            ShowModal("Saving notes.mid failed:\n" + ex.Message + "\n\nYou can use 'Save .chart' instead.", ("OK", null));
+        }
+    }
+
+    void SaveAsChart()
     {
         if (_s == null) return;
         _s.Song.Refresh();
