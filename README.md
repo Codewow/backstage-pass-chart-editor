@@ -12,6 +12,14 @@ real audio, inside the game, and save `notes.chart` or `notes.mid`. MIT licensed
   The song browser marks copies as x2, x3, ...
 - **Saving:** saves into the song folder and backs up the old file first. MIDI songs keep their other tracks.
 
+## Screenshots
+
+![Guitar chart, Expert, with tempo and section tools on the left.](docs/screenshots/chart-editor-guitar.png)
+*Guitar chart, Expert, with tempo and section tools on the left.*
+
+![Vocals piano roll: pitched notes, lyrics and phrases, with stems you can solo.](docs/screenshots/chart-editor-vocals.png)
+*Vocals piano roll: pitched notes, lyrics and phrases, with stems you can solo.*
+
 ## Install
 
 1. Install the [Backstage Pass Mod Manager](https://github.com/Codewow/backstage-pass-mod-manager/releases/latest)
